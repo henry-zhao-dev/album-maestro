@@ -1,4 +1,4 @@
-"""Tool-independent audio inspection and editing operations."""
+"""Audio inspection and editing operations backed by FFmpeg."""
 
 import math
 import subprocess
@@ -62,7 +62,6 @@ def trim_audio(
             _milliseconds_to_seconds(end_ms - start_ms),
         ]
     )
-    _map_source_streams(command)
     if not re_encode:
         command.extend(["-c", "copy"])
     command.append(output_path)
@@ -84,7 +83,6 @@ def add_metadata(
     command = _ffmpeg_command([input_path])
     for key, value in metadata.items():
         command.extend(["-metadata", f"{key}={value}"])
-    _map_source_streams(command)
     command.extend(["-c", "copy", output_path])
     _run_command(command)
     return output_path
@@ -114,7 +112,6 @@ def add_chapters(
         # Preserve tags from the audio input while taking chapters from the
         # generated ffmetadata input.
         command = _ffmpeg_command([input_path, metadata_path])
-        _map_source_streams(command)
         command.extend(
             [
                 "-map_metadata",
@@ -141,13 +138,9 @@ def _ffmpeg_command(input_paths: Sequence[str | Path]) -> list[str]:
     command = ["ffmpeg", "-nostdin", "-y", "-v", "error"]
     for path in input_paths:
         command.extend(["-i", str(path)])
-    return command
-
-
-def _map_source_streams(command: list[str]) -> None:
-    """Map audio and optional artwork while excluding data/text streams."""
-
+    # Keep audio and optional artwork from the first input, excluding data and text.
     command.extend(["-map", "0:a:0", "-map", "0:v:0?"])
+    return command
 
 
 def _run_command(command: Sequence[str]) -> str:
