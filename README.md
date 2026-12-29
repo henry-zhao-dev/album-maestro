@@ -123,6 +123,12 @@ For field requirements, inherited defaults, source validation, and a complete
 workflow, see
 [`docs/sync-catalog-with-json.md`](docs/sync-catalog-with-json.md).
 
+### SQLite migrations
+
+Album Maestro applies [migrations](src/album_maestro/migrations) automatically
+and tracks the schema version with SQLite’s `PRAGMA user_version`. Migrations
+are forward-only, so back up your database before upgrading.
+
 ### Optional metadata
 
 [`Album.requests()`](src/album_maestro/models.py) applies the output defaults. Each

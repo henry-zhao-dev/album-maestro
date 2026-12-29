@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from album_maestro import database
 from album_maestro.library import Library, LibraryError
+from album_maestro.migrations import v001_initial_catalog
 from album_maestro.models import Album, AlbumTrack, Chapter
 
 
@@ -483,14 +484,13 @@ class CatalogMutationTests(unittest.TestCase):
         self.assertIsNone(album.genre)
         self.assertIsNone(album.tracks[0].genre)
 
-    def test_missing_genre_in_legacy_catalog(self):
+    def test_missing_genre_after_v1_upgrade(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir)
             library = Library(root=root, name="Music")
             with sqlite3.connect(root / "album-maestro.db") as connection:
-                connection.executescript(
-                    database.SCHEMA.replace("genre TEXT,", "genre TEXT NOT NULL,", 1)
-                )
+                v001_initial_catalog.upgrade(connection)
+                connection.execute("PRAGMA user_version = 1")
                 connection.execute("INSERT INTO library VALUES (1, 'Music')")
                 connection.execute(
                     "INSERT INTO albums (reference, title, genre) VALUES ('old', 'Old', 'Jazz')"

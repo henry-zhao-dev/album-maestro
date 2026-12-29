@@ -4,66 +4,12 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from album_maestro import validation
+from album_maestro import migrations, validation
 from album_maestro.models import Album, AlbumSummary, AlbumTrack, Chapter
 
 
 class DatabaseError(ValueError):
     """Raised when the Album Maestro database cannot be opened or changed."""
-
-
-SCHEMA = """
--- This table stores the database's single library record
-CREATE TABLE IF NOT EXISTS library (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    name TEXT NOT NULL
-);
-
--- Each row represents an album
-CREATE TABLE IF NOT EXISTS albums (
-    id INTEGER PRIMARY KEY,
-    reference TEXT NOT NULL UNIQUE,
-    title TEXT NOT NULL,
-    artist TEXT,
-    composer TEXT,
-    genre TEXT,
-    url TEXT,
-    file_source TEXT
-);
-
--- Each row represents a track inside an existing album
-CREATE TABLE IF NOT EXISTS tracks (
-    id INTEGER PRIMARY KEY,
-    -- Delete associated tracks automatically when their album is deleted
-    album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
-    position INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    artist TEXT,
-    composer TEXT,
-    genre TEXT,
-    url TEXT,
-    file_source TEXT,
-    start_ms INTEGER,
-    end_ms INTEGER,
-    -- Each album can have only one track at a given position
-    UNIQUE (album_id, position)
-);
-
--- Each row represents a chapter inside an existing track
-CREATE TABLE IF NOT EXISTS chapters (
-    id INTEGER PRIMARY KEY,
-    track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-    position INTEGER NOT NULL,
-    title TEXT,
-    start_ms INTEGER NOT NULL,
-    end_ms INTEGER,
-    UNIQUE (track_id, position)
-);
-
-CREATE INDEX IF NOT EXISTS albums_artist_idx ON albums (artist);
-CREATE INDEX IF NOT EXISTS albums_composer_idx ON albums (composer);
-CREATE INDEX IF NOT EXISTS albums_genre_idx ON albums (genre);
-"""
 
 
 def initialize(path: str | Path, name: str) -> Path:
@@ -76,7 +22,6 @@ def initialize(path: str | Path, name: str) -> Path:
     try:
         with sqlite3.connect(database_path) as connection:
             _configure(connection)
-            _ensure_schema(connection)
             connection.execute("INSERT INTO library (id, name) VALUES (1, ?)", (name,))
     except (OSError, sqlite3.Error) as error:
         raise DatabaseError(str(error)) from error
@@ -337,32 +282,9 @@ def delete_track(path: str | Path, reference: str, position: int) -> None:
 
 
 def _configure(connection: sqlite3.Connection) -> None:
-    """Enable foreign keys and upgrade older catalogs before writing."""
-
+    """Enable cascades and bring the catalog up to date."""
     connection.execute("PRAGMA foreign_keys = ON")
-    if connection.execute(
-        """SELECT 1 FROM pragma_table_info('albums')
-           WHERE name = 'genre' AND "notnull" = 1"""
-    ).fetchone():
-        _migrate_album_genre(connection)
-
-
-def _migrate_album_genre(connection: sqlite3.Connection) -> None:
-    """Make the legacy genre column nullable within the caller's transaction."""
-
-    connection.execute("BEGIN IMMEDIATE")
-    connection.execute("DROP INDEX IF EXISTS albums_genre_idx")
-    connection.execute("ALTER TABLE albums RENAME COLUMN genre TO old_genre")
-    connection.execute("ALTER TABLE albums ADD COLUMN genre TEXT")
-    connection.execute("UPDATE albums SET genre = NULLIF(old_genre, '')")
-    connection.execute("ALTER TABLE albums DROP COLUMN old_genre")
-    connection.execute("CREATE INDEX albums_genre_idx ON albums (genre)")
-
-
-def _ensure_schema(connection: sqlite3.Connection) -> None:
-    """Create the current database schema."""
-
-    connection.executescript(SCHEMA)
+    migrations.upgrade(connection)
 
 
 def _album_summary_rows(
