@@ -4,7 +4,7 @@
   "title": "Album Maestro album",
   "type": "object",
   "additionalProperties": false,
-  "required": ["title", "genre", "tracks"],
+  "required": ["title", "tracks"],
   "properties": {
     "title": { "type": "string", "minLength": 1 },
     "artist": {
@@ -12,11 +12,15 @@
       "minLength": 1,
       "description": "Optional album artist default inherited by tracks without an artist. Null is used for compilations."
     },
-    "genre": { "type": "string", "minLength": 1 },
     "composer": {
       "type": ["string", "null"],
       "minLength": 1,
       "description": "Optional composer credit inherited by tracks without a track-level composer."
+    },
+    "genre": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional genre inherited by tracks without a track-level genre."
     },
     "url": {
       "type": "string",

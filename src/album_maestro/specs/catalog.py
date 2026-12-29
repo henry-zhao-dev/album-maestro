@@ -1,11 +1,10 @@
 """Load and parse declarative album specifications."""
 
-import re
-import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
+from album_maestro import validation
 from album_maestro.models import Album, AlbumTrack, Chapter
 from album_maestro.specs.errors import SpecError
 from album_maestro.specs.parsing import (
@@ -31,17 +30,6 @@ def catalog_reference(value: str, *, label: str) -> str:
     return value
 
 
-def reference_from_text(value: str, *, label: str) -> str:
-    """Convert display text to a canonical filename reference."""
-
-    normalized = re.sub(r"['’ʼ]", "", unicodedata.normalize("NFKD", value))
-    normalized = normalized.encode("ascii", "ignore").decode()
-    reference = re.sub(r"[^a-z0-9]+", "-", normalized.casefold()).strip("-")
-    if not reference:
-        raise ValueError(f"{label} cannot form a catalog reference")
-    return reference
-
-
 def load_album(path: str | Path) -> Album:
     """Load and validate one self-contained album specification."""
 
@@ -51,16 +39,7 @@ def load_album(path: str | Path) -> Album:
 def dump_album(album: Album) -> dict[str, object]:
     """Convert one album model to the JSON specification shape."""
 
-    data: dict[str, object] = {"title": album.title}
-    if album.artist is not None:
-        data["artist"] = album.artist
-    if album.composer is not None:
-        data["composer"] = album.composer
-    data["genre"] = album.genre
-    if album.url is not None:
-        data["url"] = album.url
-    if album.file_source is not None:
-        data["file_source"] = album.file_source
+    data = _catalog_fields(album)
     data["tracks"] = [_track_data(track) for track in album.tracks]
     return data
 
@@ -73,19 +52,17 @@ def _parse_album(data: Any) -> Album:
     tracks: list[AlbumTrack] = []
     for index, track_data in enumerate(tracks_data, start=1):
         try:
-            tracks.append(_parse_track(track_data))
-        except SpecError as error:
+            tracks.append(validation.validate_track(_parse_track(track_data)))
+        except (SpecError, validation.ValidationError) as error:
             raise SpecError(f"track {index}: {error}") from error
 
     composer = optional_string(data, "composer")
-    artist = optional_string(data, "artist") or composer
-
     return Album(
         title=required_string(data, "title"),
-        artist=artist,
+        artist=optional_string(data, "artist") or composer,
         tracks=tuple(tracks),
         composer=composer,
-        genre=required_string(data, "genre"),
+        genre=optional_string(data, "genre"),
         url=optional_string(data, "url"),
         file_source=optional_string(data, "file_source"),
     )
@@ -94,11 +71,6 @@ def _parse_album(data: Any) -> Album:
 def _parse_track(data: Mapping[str, Any]) -> AlbumTrack:
     """Convert one schema-valid track, retaining album-level overrides."""
 
-    start_ms = optional_timestamp(data, "start")
-    end_ms = optional_timestamp(data, "end")
-    if start_ms is not None and end_ms is not None and end_ms <= start_ms:
-        raise SpecError("'end' must be later than 'start'")
-
     return AlbumTrack(
         title=required_string(data, "title"),
         artist=optional_string(data, "artist"),
@@ -106,8 +78,8 @@ def _parse_track(data: Mapping[str, Any]) -> AlbumTrack:
         file_source=optional_string(data, "file_source"),
         composer=optional_string(data, "composer"),
         genre=optional_string(data, "genre"),
-        start_ms=start_ms,
-        end_ms=end_ms,
+        start_ms=optional_timestamp(data, "start"),
+        end_ms=optional_timestamp(data, "end"),
         chapters=tuple(
             _parse_chapters(cast(list[Mapping[str, Any]], data.get("chapters", [])))
         ),
@@ -130,24 +102,23 @@ def _parse_chapters(data: list[Mapping[str, Any]]) -> list[Chapter]:
         )
 
     chapters.sort(key=lambda chapter: chapter.start_ms)
-    if len({chapter.start_ms for chapter in chapters}) != len(chapters):
-        raise SpecError("chapter start times must be unique")
     return chapters
+
+
+def _catalog_fields(record: Album | AlbumTrack) -> dict[str, object]:
+    """Export only stored values, leaving inherited fields unset."""
+    data: dict[str, object] = {"title": record.title}
+    for key in ("artist", "composer", "genre", "url", "file_source"):
+        value = getattr(record, key)
+        if value is not None:
+            data[key] = value
+    return data
 
 
 def _track_data(track: AlbumTrack) -> dict[str, object]:
     """Convert one album track to its JSON specification shape."""
 
-    data: dict[str, object] = {"title": track.title}
-    for key, value in (
-        ("artist", track.artist),
-        ("composer", track.composer),
-        ("genre", track.genre),
-        ("url", track.url),
-        ("file_source", track.file_source),
-    ):
-        if value is not None:
-            data[key] = value
+    data = _catalog_fields(track)
     if track.start_ms is not None:
         data["start"] = format_timestamp(track.start_ms)
     if track.end_ms is not None:

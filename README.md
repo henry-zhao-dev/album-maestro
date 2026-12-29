@@ -123,6 +123,47 @@ For field requirements, inherited defaults, source validation, and a complete
 workflow, see
 [`docs/sync-catalog-with-json.md`](docs/sync-catalog-with-json.md).
 
+### Optional metadata
+
+[`Album.requests()`](src/album_maestro/models.py) applies the output defaults. Each
+track inherits missing fields from its album independently. The last column
+applies when neither the track nor the album supplies a value.
+
+| Field | Missing on JSON album import | Missing in album view | Missing audio tag |
+| --- | --- | --- | --- |
+| Artist | Copy composer if present | Various Artists | Various Artists |
+| Composer | Leave unset | — | Omit |
+| Genre | Leave unset | Unknown Genre | Unknown Genre |
+
+JSON accepts omitted fields and explicit `null`. Only JSON album import copies
+the composer into the artist field. Leaving the artist blank when creating an
+album interactively keeps it unset. SQLite stores unset values as `NULL`, and
+JSON export omits them. Exporting an album with only a composer and importing
+it again therefore fills in the artist.
+
+### Catalog validation
+
+[validation.py](src/album_maestro/validation.py) defines the field rules.
+The library checks new records and supplied edits before writing. An omitted
+edit leaves the stored value unchanged.
+
+| Field | Rule | Where to look in `validation.py` |
+| --- | --- | --- |
+| Library name, album and track titles | Trim whitespace and reject blank values | `required_text` |
+| Artist, composer, genre, URL, chapter title | Trim whitespace and turn blanks into `None`. URLs are stored as text without checking the address. | `optional_text` |
+| Album reference | Derive a nonempty lowercase reference from the title on creation. Editing the title keeps the existing reference. | `reference_from_text` |
+| Album or track source | Allow an unset source. A supplied path must resolve to a file inside the library’s `sources/` directory. | `validate_file_source` |
+| Track start and end | Use nonnegative integer milliseconds. An omitted start counts as zero. An explicit end must be later than the start. | `validate_timing` |
+| Chapter start and end | Starts must increase strictly. Each chapter must fit within known track bounds. | `validate_timing` |
+| Resolved track metadata | Require an album title, track title, album artist, artist and genre after applying defaults. | `validate_request` |
+
+JSON parsing can run without a library. File checks run when saving and again
+when resolving a source for processing. SQLite enforces unique references,
+parent relationships and positions. For timing edits, the database reads
+the unchanged bounds and chapters in the same transaction and calls
+`validate_timing` on the combined values. The pipeline checks output paths
+and compares timing with the actual recording duration.
+
 ## Processing local audio
 
 The `album-maestro process ALBUM` command turns each catalog track into a

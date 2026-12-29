@@ -8,8 +8,13 @@ from album_maestro import specs
 from album_maestro.commands import prompts
 from album_maestro.commands.base import LibraryCommand
 from album_maestro.library import Library, LibraryError
-from album_maestro.models import Album, AlbumSummary, VARIOUS_ARTISTS
-from album_maestro.text import required_text
+from album_maestro.models import (
+    DEFAULT_ARTIST,
+    DEFAULT_GENRE,
+    Album,
+    AlbumSummary,
+    AlbumTrack,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,16 +47,7 @@ class CreateCommand(LibraryCommand):
 
         artist = prompts.text("Album artist (optional)")
         composer = prompts.text("Album composer (optional)")
-        while True:
-            try:
-                genre = required_text(
-                    prompts.text("Album genre"),
-                    label="album genre",
-                )
-            except ValueError:
-                print("Album genre must be provided.")
-            else:
-                break
+        genre = prompts.text("Album genre (optional)")
         reference_url = prompts.text("Album reference URL (optional)")
         file_source = prompts.text(
             "Album file source (filename under sources/, optional)"
@@ -61,11 +57,11 @@ class CreateCommand(LibraryCommand):
             library.create_album(
                 Album(
                     title=title,
-                    artist=artist or None,
-                    composer=composer or None,
+                    artist=artist,
+                    composer=composer,
                     genre=genre,
-                    url=reference_url or None,
-                    file_source=file_source or None,
+                    url=reference_url,
+                    file_source=file_source,
                     tracks=(),
                 )
             )
@@ -141,10 +137,10 @@ class ShowCommand(LibraryCommand):
             return 1
 
         print(f"Title:          {album.title}")
-        print(f"Artist:         {album.artist or VARIOUS_ARTISTS}")
+        print(f"Artist:         {album.resolved_album_artist()}")
         print(f"Album artist:   {album.resolved_album_artist()}")
         print(f"Composer:       {album.composer or '—'}")
-        print(f"Genre:          {album.genre}")
+        print(f"Genre:          {album.genre or DEFAULT_GENRE}")
         print()
         print(f"Reference URL:  {album.url or '—'}")
         print(f"File source:    {album.file_source or '—'}")
@@ -182,7 +178,7 @@ class EditCommand(LibraryCommand):
                 title=title,
                 artist=prompts.text("Album artist (optional)", album.artist),
                 composer=prompts.text("Album composer (optional)", album.composer),
-                genre=prompts.text("Album genre", album.genre),
+                genre=prompts.text("Album genre (optional)", album.genre),
                 url=prompts.text("Album reference URL (optional)", album.url),
                 file_source=prompts.text(
                     "Album file source (filename under sources/, optional)",
@@ -226,8 +222,7 @@ class EditCommand(LibraryCommand):
         )
         start_ms = self._prompt_timestamp("Track start (optional)")
         end_ms = self._prompt_timestamp("Track end (optional)")
-        position = library.create_track(
-            reference,
+        track = AlbumTrack(
             title=title,
             artist=artist,
             composer=composer,
@@ -237,6 +232,7 @@ class EditCommand(LibraryCommand):
             start_ms=start_ms,
             end_ms=end_ms,
         )
+        position = library.create_track(reference, track)
         print(f"Added track {position}.")
 
     def _edit_track(self, library: Library, reference: str) -> None:
@@ -333,8 +329,8 @@ def _print_album_table(albums: Sequence[AlbumSummary]) -> None:
         (
             album.reference,
             album.title,
-            album.artist or VARIOUS_ARTISTS,
-            album.genre,
+            album.artist or DEFAULT_ARTIST,
+            album.genre or DEFAULT_GENRE,
             str(album.track_count),
         )
         for album in albums

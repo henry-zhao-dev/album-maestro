@@ -12,8 +12,8 @@ from album_maestro.specs.catalog import (
     catalog_reference,
     dump_album,
     load_album,
-    reference_from_text,
 )
+from album_maestro.validation import reference_from_text
 from album_maestro.specs.schema import validate_album
 from album_maestro.specs.storage import load_json, set_json_fields, write_json
 

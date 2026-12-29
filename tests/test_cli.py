@@ -163,7 +163,7 @@ class ImportCommandTests(unittest.TestCase):
             library.create_album(
                 Album(title="Album", artist="Old Artist", genre="Pop", tracks=())
             )
-            library.create_track("album", title="Stale Track")
+            library.create_track("album", AlbumTrack(title="Stale Track"))
             source_dir = Path(temporary_dir) / "albums"
             source_dir.mkdir()
             (source_dir / "album.json").write_text(
@@ -424,7 +424,7 @@ class AlbumCommandTests(unittest.TestCase):
                 call("Album title: "),
                 call("Album artist (optional): "),
                 call("Album composer (optional): "),
-                call("Album genre: "),
+                call("Album genre (optional): "),
                 call("Album reference URL (optional): "),
                 call("Album file source (filename under sources/, optional): "),
             ],
@@ -582,15 +582,16 @@ class AlbumCommandTests(unittest.TestCase):
 
     @patch(
         "builtins.input",
-        side_effect=("No Genre Album", "Artist", "", "", "Classical", "", ""),
+        side_effect=("No Genre Album", "Artist", "", "", "", ""),
     )
-    def test_create_retries_missing_genre(self, input_mock):
+    def test_create_without_genre(self, input_mock):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir) / "library"
             Library(root=root, name="Music").initialize()
             output = StringIO()
             with redirect_stdout(output):
                 result = main(["create", "--library", str(root)])
+                main(["list", "--library", str(root)])
             with sqlite3.connect(root / "album-maestro.db") as connection:
                 album = connection.execute(
                     "SELECT title, artist, genre, url FROM albums"
@@ -603,17 +604,16 @@ class AlbumCommandTests(unittest.TestCase):
                 call("Album title: "),
                 call("Album artist (optional): "),
                 call("Album composer (optional): "),
-                call("Album genre: "),
-                call("Album genre: "),
+                call("Album genre (optional): "),
                 call("Album reference URL (optional): "),
                 call("Album file source (filename under sources/, optional): "),
             ],
         )
         self.assertEqual(
             album,
-            ("No Genre Album", "Artist", "Classical", None),
+            ("No Genre Album", "Artist", None, None),
         )
-        self.assertIn("Album genre must be provided.", output.getvalue())
+        self.assertIn("Unknown Genre", output.getvalue())
 
 
 def _create_album_library(root: Path) -> None:
@@ -639,11 +639,9 @@ def _write_album(root: Path, reference: str, title: str) -> None:
         )
     library.create_track(
         reference,
-        title="First",
-        start_ms=0,
-        end_ms=60_000,
+        AlbumTrack(title="First", start_ms=0, end_ms=60_000),
     )
-    library.create_track(reference, title="Second", start_ms=60_000)
+    library.create_track(reference, AlbumTrack(title="Second", start_ms=60_000))
 
 
 if __name__ == "__main__":

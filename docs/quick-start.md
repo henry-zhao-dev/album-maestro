@@ -56,7 +56,7 @@ $ album-maestro create
 Album title: The Four Seasons: Autumn
 Album artist (optional): The Modena Chamber Orchestra
 Album composer (optional): Antonio Vivaldi
-Album genre: Classical
+Album genre (optional): Classical
 Album reference URL (optional):
 Album file source (filename under sources/, optional): vivaldi-autumn.mp3
 

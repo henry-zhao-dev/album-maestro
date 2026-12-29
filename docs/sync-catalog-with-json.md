@@ -13,7 +13,8 @@ player-friendly tracks through JSON time ranges.
 
 ## JSON specifications
 
-An album specification needs a title, genre, and at least one track. Albums and
+An album specification needs a title and at least one track. The CLI displays
+"Unknown Genre" when the album genre is omitted. Albums and
 tracks can define artists, composers, genres, reference URLs, local sources,
 timestamps, and chapters. Album values provide defaults, while track values
 override them. An album without an artist uses `Various Artists` in output

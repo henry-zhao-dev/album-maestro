@@ -14,6 +14,30 @@ from album_maestro.pipeline import (
 
 
 class PipelineTests(unittest.TestCase):
+
+    @patch("album_maestro.pipeline.shutil.copy2")
+    def test_revalidates_requests_before_copying_audio(self, copy):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for invalid in (
+                {"title": " "},
+                {"album": " "},
+                {"artist": " "},
+                {"album_artist": " "},
+                {"genre": " "},
+                {"start_ms": 10, "end_ms": 10},
+                {"chapters": (Chapter(-1),)},
+                {"chapters": (Chapter(5), Chapter(5))},
+                {"chapters": (Chapter(10), Chapter(5))},
+                {"chapters": (Chapter(10, end_ms=9),)},
+                {"end_ms": 10, "chapters": (Chapter(10),)},
+            ):
+                with self.subTest(invalid=invalid), self.assertRaises(PipelineError):
+                    create_track(
+                        _track_request(**invalid), root / "song.m4a", root, root
+                    )
+        copy.assert_not_called()
+
     def test_output_path_rejects_path_traversal(self):
         track = _track_request(title="../outside")
 
@@ -82,6 +106,8 @@ class PipelineTests(unittest.TestCase):
                 artist="Performer",
                 album_artist="Various Artists",
                 album="Album",
+                composer=None,
+                genre="Classical",
                 start_ms=1_000,
                 end_ms=10_000,
                 chapters=(Chapter(1_000, "Opening"),),
@@ -125,6 +151,8 @@ def _track_request(**overrides) -> TrackRequest:
         "artist": "Artist",
         "album_artist": "Artist",
         "album": "Album",
+        "composer": None,
+        "genre": "Classical",
     }
     values.update(overrides)
     return TrackRequest(**values)

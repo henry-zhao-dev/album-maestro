@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from album_maestro.specs.errors import SpecError
-from album_maestro.text import normalize_text, optional_text
+from album_maestro.validation import ValidationError, optional_text, required_text
 
 __all__ = [
     "optional_string",
@@ -21,21 +21,19 @@ def required_string(
 ) -> str:
     """Read a required string, using the caller's domain-specific error."""
 
-    value = data.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise error_type(f"'{key}' must be a non-empty string")
-    return normalize_text(value)
+    try:
+        return required_text(data.get(key), key)
+    except ValidationError as error:
+        raise error_type(f"'{key}' must be a non-empty string") from error
 
 
 def optional_string(data: Mapping[str, Any], key: str) -> str | None:
     """Read an optional string field, normalizing blanks to ``None``."""
 
-    value = data.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise SpecError(f"'{key}' must be a string")
-    return optional_text(value)
+    try:
+        return optional_text(data.get(key), key)
+    except ValidationError as error:
+        raise SpecError(f"'{key}' must be a string") from error
 
 
 def optional_timestamp(data: Mapping[str, Any], key: str) -> int | None:

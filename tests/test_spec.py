@@ -210,15 +210,31 @@ class AlbumTests(unittest.TestCase):
                 }
             )
 
-    def test_rejects_album_without_genre(self):
-        with self.assertRaisesRegex(SpecError, "album: .*genre.*required property"):
-            _parse_album(
-                {
-                    "title": "Album",
-                    "artist": "Artist",
-                    "tracks": [{"title": "Song", "url": "url"}],
-                }
-            )
+    def test_accepts_album_without_genre(self):
+        album = _parse_album(
+            {"title": "Album", "tracks": [{"title": "Song", "url": "url"}]}
+        )
+        self.assertIsNone(album.genre)
+        tags = album.requests()[0].metadata()
+        self.assertEqual(tags["genre"], "Unknown Genre")
+        self.assertNotIn("composer", tags)
+        self.assertNotIn("genre", dump_album(album))
+
+    def test_accepts_null_album_metadata(self):
+        album = _parse_album(
+            {
+                "title": "Album",
+                "artist": None,
+                "composer": None,
+                "genre": None,
+                "tracks": [{"title": "Song", "genre": "Jazz", "url": "url"}],
+            }
+        )
+        exported = dump_album(album)
+        for field in ("artist", "composer", "genre"):
+            self.assertIsNone(getattr(album, field))
+            self.assertNotIn(field, exported)
+        self.assertEqual(album.requests()[0].genre, "Jazz")
 
     def test_accepts_display_names_for_all_credits(self):
         album = _parse_album(
