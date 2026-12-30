@@ -18,7 +18,7 @@ class ProcessCommand(LibraryCommand):
     name = "process"
     help = "Create tagged track files from local source audio."
 
-    def configure_arguments(self, parser: argparse.ArgumentParser) -> None:
+    def configure(self, parser: argparse.ArgumentParser) -> None:
         # argparse does not allow positional arguments in mutually exclusive
         # groups. Keep the positional selector optional here and validate the
         # relationship with --all after parsing in run_library().

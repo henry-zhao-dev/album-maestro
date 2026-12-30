@@ -44,7 +44,7 @@ dist/
 .DS_Store
 ._*
 .idea/
-.vscode/*
+.vscode
 !.vscode/launch.json
 !.vscode/settings.json
 !.vscode/tasks.json

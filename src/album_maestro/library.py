@@ -49,6 +49,7 @@ class Library:
 
         self.root.mkdir(parents=True, exist_ok=True)
         self.sources_path.mkdir(exist_ok=True)
+        self.specs_path.mkdir(exist_ok=True)
         try:
             return database.initialize(self.database_path, self.name)
         except database.DatabaseError as error:
@@ -65,6 +66,10 @@ class Library:
         """Return the SQLite database containing the catalog."""
 
         return self.root / "album-maestro.db"
+
+    @property
+    def specs_path(self) -> Path:
+        return self.root / "specs"
 
     @property
     def sources_path(self) -> Path:
@@ -132,17 +137,18 @@ class Library:
         album: Album,
         *,
         overwrite: bool = False,
+        reference: str | None = None,
     ) -> str:
         """Create or replace one complete album model in the catalog.
 
         Returns:
-            str: The generated lowercase kebab-case album reference.
+            str: The supplied or title-derived album reference.
         """
 
         try:
             checked = validation.validate_album(album, self.root)
             return database.create_album(
-                self.database_path, checked, overwrite=overwrite
+                self.database_path, checked, overwrite=overwrite, reference=reference
             )
         except (database.DatabaseError, validation.ValidationError) as error:
             raise LibraryError(str(error)) from error

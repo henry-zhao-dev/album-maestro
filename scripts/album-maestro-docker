@@ -5,6 +5,13 @@ set -euo pipefail
 library_directory="${ALBUM_MAESTRO_LIB:-$HOME/Music/album-maestro}"
 image="${ALBUM_MAESTRO_IMAGE:-album-maestro:local}"
 
+# Accept a host library path as the first argument, including paths with spaces.
+if [[ -f "${1:-}/album-maestro.db" && "${1:-}" != "." ]]; then
+  library_directory="$(cd -- "$1" && pwd)"
+  shift
+  set -- . "$@"
+fi
+
 mkdir -p "$library_directory"
 
 docker_arguments=(

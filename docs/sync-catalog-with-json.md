@@ -1,116 +1,63 @@
 # Syncing the catalog with JSON specs
 
-Prefer a file to a long series of prompts? Define album metadata and track
-ranges in JSON, import the specification into SQLite, process local audio, and
-export the catalog again when you want a portable copy.
+Keep one JSON file per album under `specs/` and recordings under `sources/`.
+The [quick start](quick-start.md) walks through the included Vivaldi example.
 
-The repository includes two example specifications in
-[`examples/albums/`](../examples/albums/) and three committed recordings in
-[`examples/sources/`](../examples/sources/), so the walkthrough needs no
-download. `classical-favorites.json` combines separate Boccherini and Mozart
-recordings, while `vivaldi-autumn.json` shows how one recording becomes three
-player-friendly tracks through JSON time ranges.
+## Authoring
 
-## JSON specifications
+Run `new recital-2026` in the shell to create `specs/recital-2026.json`.
+To organize by composer, run `new classical/bach/goldberg`. This creates
+`specs/classical/bach/goldberg.json`, including any missing folders.
+Use `show goldberg` after syncing. Album IDs must be unique across all folders.
 
-An album specification needs a title and at least one track. The CLI displays
-"Unknown Genre" when the album genre is omitted. Albums and
-tracks can define artists, composers, genres, reference URLs, local sources,
-timestamps, and chapters. Album values provide defaults, while track values
-override them. An album without an artist uses `Various Artists` in output
-metadata.
+Edit the generated file in your editor. For example, if you have a recording
+at `sources/recital.flac`, you could split it into two tracks like this.
 
-Reference `url` values are catalog metadata only; Album Maestro never downloads
-audio from them. Local audio must already exist inside the library's `sources/`
-directory. A `file_source` can be set on the album or a track, and paths that
-escape `sources/` are rejected. Chapters can be imported and processed, but the
-interactive prompt does not edit them yet.
-
-## Run the examples
-
-From the repository checkout, complete the Docker setup in
-[`quick-start.md`](quick-start.md). Then select the host library used by the
-launcher:
-
-```shell
-export ALBUM_MAESTRO_LIB="$HOME/Music/album-maestro"
+```json
+{
+  "title": "Spring Recital",
+  "artist": "Riverside Quartet",
+  "file_source": "recital.flac",
+  "tracks": [
+    {"title": "Opening", "start": "0:00", "end": "4:15"},
+    {"title": "Finale", "start": "4:15"}
+  ]
+}
 ```
 
-From the repository root, create a library and copy the example audio and JSON
-specifications into it:
+An album needs a title and at least one track. Tracks inherit album metadata
+and can supply their own source, artist, composer, genre, URL, and chapters.
+See [Classical Favorites](../examples/albums/classical-favorites.json) for
+multiple recordings. Each track needs a local source or reference URL,
+either directly or through the album. URLs are metadata only. Processing
+requires a local recording.
 
-```shell
-album-maestro init .
-mkdir -p "$ALBUM_MAESTRO_LIB/sources" "$ALBUM_MAESTRO_LIB/specs"
-cp examples/sources/vivaldi-autumn.mp3 \
-  examples/sources/boccherini-minuet.ogg \
-  examples/sources/mozart-piano-sonata-no-11-iii.ogg \
-  "$ALBUM_MAESTRO_LIB/sources/"
-cp examples/albums/*.json "$ALBUM_MAESTRO_LIB/specs/"
-```
+## Applying changes
 
-> The source files are committed, so no download is required. Their licensing
-> or public-domain status has been checked, and attribution is provided in
-> [`examples/sources/ATTRIBUTION.md`](../examples/sources/ATTRIBUTION.md). If
-> you prefer to fetch fresh copies from Wikimedia Commons, run:
->
-> ```shell
-> curl --fail --location --output examples/sources/boccherini-minuet.ogg \
->   "https://commons.wikimedia.org/wiki/Special:FilePath/Boccerini_Op11_n%C2%B05_G275_Satz3_Minuett.ogg"
-> curl --fail --location --output examples/sources/mozart-piano-sonata-no-11-iii.ogg \
->   "https://commons.wikimedia.org/wiki/Special:FilePath/Mozart-Marsz_turecki-(Romuald_Greiss).ogg"
-> curl --fail --location --output examples/sources/vivaldi-autumn.mp3 \
->   "https://commons.wikimedia.org/wiki/Special:FilePath/Vivaldi_The_Four_Seasons,_Op._8_-_The_Modena_Chamber_Orchestra_-_Violin_Concerto_in_F_major_RV_293_Autumn.mp3"
-> ```
+- `status` previews changes without updating albums. It checks JSON syntax,
+  the [schema](../src/album_maestro/schemas/album.schema.json), timing and
+  local source paths. Formatting changes alone do not count as edits.
+- `sync` creates or replaces each changed album in its own transaction.
+  Errors leave that album’s previous version intact. Other valid files still
+  sync. Both commands return a nonzero exit code on errors in one-shot mode.
+- `list`, `search`, `show` and `process` use SQLite. Save and sync before
+  processing to pick up edits. Sync never regenerates audio.
 
-Import the Vivaldi example into SQLite with:
+The filename stem is the album reference. Use lowercase letters, numbers
+and single hyphens. Subdirectories are scanned recursively, so references
+must be unique across them. Moving a file between subdirectories preserves
+its identity. Renaming a file creates a new reference and leaves the old
+one listed as missing.
 
-```shell
-album-maestro import --json specs/vivaldi-autumn.json
-```
+## Existing libraries and deletions
 
-Verify that the album was loaded into the SQLite catalog:
+For each missing spec you want to keep, run `new ALBUM` with the existing
+reference. This writes the stored album to JSON without overwriting a file.
+Some older albums need additional fields or tracks to pass validation.
+Review the files and run `status` before syncing.
 
-```shell
-album-maestro list
-```
-
-```text
-$ album-maestro list
-REFERENCE                TITLE                     ARTIST                        GENRE      TRACKS
------------------------  ------------------------  ----------------------------  ---------  ------
-the-four-seasons-autumn  The Four Seasons: Autumn  The Modena Chamber Orchestra  Classical  3
-```
-
-Or import every example album at once:
-
-```shell
-album-maestro import --directory specs
-```
-
-Existing album references are rejected unless `--overwrite` is passed. A
-directory import continues after individual failures and returns a failure
-status if any file could not be imported.
-
-Process the Vivaldi example into tagged track files:
-
-```shell
-album-maestro process the-four-seasons-autumn
-```
-
-Process the Classical Favorites example:
-
-```shell
-album-maestro process classical-favorites
-```
-
-Export an imported album back to JSON with:
-
-```shell
-album-maestro export the-four-seasons-autumn \
-  --json exported-vivaldi-autumn.json
-```
-
-Directory exports use `<album-reference>.json`. Existing files are not replaced
-unless `--overwrite` is passed, and exports preserve defaults, overrides,
-timestamps, and chapters.
+To remove an album, delete its JSON file and review **all** missing entries
+with `status`. Plain `sync` retains them. `sync --prune` removes every missing
+entry from SQLite after a successful scan and sync. An empty `specs/`
+directory therefore means every entry would be removed. Source recordings
+and generated tracks are left alone.

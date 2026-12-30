@@ -51,14 +51,16 @@ def create_album(
     album: Album,
     *,
     overwrite: bool = False,
+    reference: str | None = None,
 ) -> str:
     """Insert or replace one complete album graph in a single transaction.
 
     Returns:
-        str: The generated lowercase kebab-case album reference.
+        str: The supplied or title-derived album reference.
     """
 
-    reference = validation.reference_from_text(album.title, label="album title")
+    if reference is None:
+        reference = validation.reference_from_text(album.title, label="album title")
     try:
         with sqlite3.connect(path) as connection:
             _configure(connection)

@@ -22,7 +22,7 @@ class MigrationTests(unittest.TestCase):
     def test_fresh_catalog_and_repeated_upgrade(self):
         with self.db:
             migrations.upgrade(self.db)
-        self.assertEqual(self.version(), 2)
+        self.assertEqual(self.version(), 3)
         self.db.execute("PRAGMA query_only = ON")
         migrations.upgrade(self.db)
         self.assertFalse(self.db.in_transaction)
@@ -42,7 +42,7 @@ class MigrationTests(unittest.TestCase):
             )
         with self.db:
             migrations.upgrade(self.db)
-        self.assertEqual(self.version(), 2)
+        self.assertEqual(self.version(), 3)
         self.assertEqual(
             self.db.execute("SELECT id, genre FROM albums ORDER BY id").fetchall(),
             [(7, "Jazz"), (8, None)],

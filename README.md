@@ -7,7 +7,7 @@ may contain several movements that listeners expect to find, name, and play
 separately.
 
 Album Maestro turns those recordings into player-friendly albums. You provide
-the album and track details—even for multi-movement recordings or compilations
+the album and track details in JSON—even for multi-movement recordings or compilations
 with different artists—and it creates separate, tagged files that ordinary
 music players can browse. It works with local audio files and is not tied to a
 particular genre.
@@ -58,15 +58,33 @@ on Debian and Ubuntu.
 
 ## See it in action
 
-Album Maestro turns a long local recording into a browsable, tagged album. The
-typical workflow is:
+Open an initialized library with `album-maestro DIRECTORY`. With the Docker
+launcher, `.` refers to the mounted library. For a local installation, it
+refers to your current directory. This example assumes you have copied the
+Vivaldi specification and recording as described in the quick start.
 
-```shell
-album-maestro create
-album-maestro edit the-four-seasons-autumn
-album-maestro list
-album-maestro process the-four-seasons-autumn
+```console
+$ album-maestro .
+Library: Classical
+Directory: /library
+Type help for commands or exit to leave.
+Classical> sources
+Classical> specs
+Classical> status
+Classical> sync
+Classical> search --composer Vivaldi
+Classical> process vivaldi-autumn
+Classical> exit
 ```
+
+Use `help COMMAND` for options. Terminals with Python readline support offer
+history and Tab completion for commands, album references, and paths. Ctrl+C
+interrupts the current operation. Ctrl+D or `exit` closes the session.
+
+For scripts, run `album-maestro DIRECTORY COMMAND`, for example
+`album-maestro ~/Music/classical list`. You can omit the directory when
+working in the library. Each invocation selects its own library. Relative
+processing paths start at that library’s root.
 
 After processing, the catalog shows one album with three tracks, and the
 player-friendly files are written under `tracks/`:
@@ -75,15 +93,15 @@ player-friendly files are written under `tracks/`:
 $ album-maestro list
 REFERENCE                TITLE                     ARTIST                        GENRE      TRACKS
 -----------------------  ------------------------  ----------------------------  ---------  ------
-the-four-seasons-autumn  The Four Seasons: Autumn  The Modena Chamber Orchestra  Classical  3
+vivaldi-autumn  The Four Seasons: Autumn  The Modena Chamber Orchestra  Classical  3
 
-$ album-maestro process the-four-seasons-autumn
+$ album-maestro process vivaldi-autumn
 [INFO] Processed .../I. Allegro.mp3
 [INFO] Processed .../II. Adagio molto.mp3
 [INFO] Processed .../III. Allegro.mp3
 ```
 
-For complete Docker setup, source preparation, interactive prompts, catalog
+For complete Docker setup, source preparation, JSON editing, catalog
 inspection, and local processing, see the
 [quick-start guide](docs/quick-start.md).
 
@@ -91,33 +109,31 @@ inspection, and local processing, see the
 
 | Command | Purpose |
 | --- | --- |
-| `init [DIRECTORY]` | Create a library; `--name` sets its name |
+| `sources` / `specs` | List files under `sources/` or JSON files under `specs/` |
+| `init [DIRECTORY]` | Create a library named after the directory or set `--name NAME` |
 | `version` | Show the installed Album Maestro version |
-| `create` | Create an album interactively |
+| `new ALBUM` | Create an editable JSON file under `specs/` |
+| `status` | Validate specs and preview catalog changes |
+| `sync [--prune]` | Apply valid changes and optionally remove missing entries |
 | `list` | List albums and track counts |
 | `search` | Search title, artist, composer, and genre |
 | `show ALBUM` | Show album details and tracks |
-| `edit ALBUM` | Edit album metadata and tracks interactively |
-| `delete ALBUM` | Remove an album, tracks, and chapters from SQLite |
 | `process ALBUM...` / `process --all` | Create tagged files from local sources; `--output` changes the destination |
-| `import --json FILE` / `import --directory DIRECTORY` | Validate JSON and write albums to SQLite |
-| `export ALBUM...` / `export --all` | Write SQLite albums as JSON |
 
 Run `album-maestro COMMAND --help` for the full options. Search filters are
 case-insensitive and can be combined.
 
 ## Catalog and JSON specifications
 
-You can create and edit albums through the CLI, but you can also keep an album
-specification in a JSON file if that suits your workflow. Import it with
-`album-maestro import --json FILE`. JSON is readable and portable: you can copy
-it anywhere, review or edit it by hand, or use an LLM to help put one together.
+Edit the JSON files under `specs/` in your preferred editor. The filename
+without `.json` is the album reference. Changing a title keeps the reference
+stable. Use `new my-album` to start a template, then replace the example
+source and track details. Run `status` to check your work and `sync` to
+update SQLite. Search, display, and processing use the last synced data.
 
-Once imported, the album lives in SQLite. That database is the catalog behind
-the commands and the single source of truth for album and track metadata. JSON
-complements SQLite as the format for creating and moving album definitions,
-rather than a second catalog to synchronize. You can also export catalog data
-back to JSON.
+Deleting a file leaves the catalog entry intact until `sync --prune`.
+For an existing catalog without JSON files, use `new ALBUM` with each
+existing reference to recover its metadata before considering pruning.
 
 For field requirements, inherited defaults, source validation, and a complete
 workflow, see
@@ -131,33 +147,21 @@ are forward-only, so back up your database before upgrading.
 
 ### Optional metadata
 
-[`Album.requests()`](src/album_maestro/models.py) applies the output defaults. Each
-track inherits missing fields from its album independently. The last column
-applies when neither the track nor the album supplies a value.
-
-| Field | Missing on JSON album import | Missing in album view | Missing audio tag |
-| --- | --- | --- | --- |
-| Artist | Copy composer if present | Various Artists | Various Artists |
-| Composer | Leave unset | — | Omit |
-| Genre | Leave unset | Unknown Genre | Unknown Genre |
-
-JSON accepts omitted fields and explicit `null`. Only JSON album import copies
-the composer into the artist field. Leaving the artist blank when creating an
-album interactively keeps it unset. SQLite stores unset values as `NULL`, and
-JSON export omits them. Exporting an album with only a composer and importing
-it again therefore fills in the artist.
+Set artist, composer, and genre in the album JSON. Tracks inherit missing
+values from their album. If the album omits the artist, sync uses its
+composer when available. The final artist and genre fallbacks are
+`Various Artists` and `Unknown Genre`. Unset composers are omitted from tags.
 
 ### Catalog validation
 
 [validation.py](src/album_maestro/validation.py) defines the field rules.
-The library checks new records and supplied edits before writing. An omitted
-edit leaves the stored value unchanged.
+Each specification replaces the complete album definition on sync.
 
-| Field | Rule | Where to look in `validation.py` |
+| Field | Rule | Validation function |
 | --- | --- | --- |
 | Library name, album and track titles | Trim whitespace and reject blank values | `required_text` |
 | Artist, composer, genre, URL, chapter title | Trim whitespace and turn blanks into `None`. URLs are stored as text without checking the address. | `optional_text` |
-| Album reference | Derive a nonempty lowercase reference from the title on creation. Editing the title keeps the existing reference. | `reference_from_text` |
+| Album reference | Use a unique lowercase kebab-case filename stem. | `specs.catalog_reference` |
 | Album or track source | Allow an unset source. A supplied path must resolve to a file inside the library’s `sources/` directory. | `validate_file_source` |
 | Track start and end | Use nonnegative integer milliseconds. An omitted start counts as zero. An explicit end must be later than the start. | `validate_timing` |
 | Chapter start and end | Starts must increase strictly. Each chapter must fit within known track bounds. | `validate_timing` |
