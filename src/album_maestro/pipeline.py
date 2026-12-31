@@ -5,7 +5,7 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
-from album_maestro import audio
+from album_maestro import audio, validation
 from album_maestro.models import Chapter, TrackRequest
 
 logger = logging.getLogger(__name__)
@@ -23,43 +23,29 @@ def create_track(
 ) -> Path:
     """Create one track from a source audio file."""
 
-    track_source = work_dir / f"{track.title}{source.suffix}"
-    shutil.copy2(source, track_source)
+    try:
+        track = validation.validate_request(track)
+    except validation.ValidationError as error:
+        raise PipelineError(str(error)) from error
 
-    duration_ms = audio.audio_duration_ms(track_source)
-    audio_start_ms, audio_end_ms = _resolve_time_range(track, duration_ms)
-    # Each processing stage consumes the file produced by the previous one.
-    current = str(track_source)
+    final_path = track_output_path(track, destination)
+    info = audio.inspect_audio(source)
+    start_ms, end_ms = _resolve_time_range(track, info.duration_ms)
+    chapters = _resolve_chapters(track.chapters, start_ms, end_ms)
 
-    if track.start_ms is not None or track.end_ms is not None:
-        current = audio.trim_audio(
-            current,
-            work_dir / f"trim-{track_source.name}",
-            audio_start_ms,
-            audio_end_ms,
-        )
+    current = audio.prepare_m4a(source, work_dir / "audio.m4a", info, start_ms, end_ms)
+    current = audio.add_metadata(current, work_dir / "metadata.m4a", track.metadata())
+    if chapters:
+        current = audio.add_chapters(current, work_dir / "chapters.m4a", chapters)
 
-    metadata = track.metadata()
-    current = audio.add_metadata(
-        current, work_dir / f"metadata-{track_source.name}", metadata
-    )
-
-    if track.chapters:
-        chapters = _resolve_chapters(track.chapters, audio_start_ms, audio_end_ms)
-        current = audio.add_chapters(
-            current, work_dir / f"chapters-{track_source.name}", chapters
-        )
-
-    final_path = _track_output_path(track, destination, track_source.suffix)
     final_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(current, final_path)
     return final_path
 
 
-def _track_output_path(
+def track_output_path(
     track: TrackRequest,
     destination: Path,
-    suffix: str,
 ) -> Path:
     """Return the final library path for a track."""
 
@@ -67,7 +53,7 @@ def _track_output_path(
     components = (
         _safe_path_component(track.album_artist, label="album artist"),
         _safe_path_component(track.album, label="album title"),
-        _safe_path_component(track.title, label="track title") + suffix,
+        _safe_path_component(track.title, label="track title") + ".m4a",
     )
     output = destination.joinpath(*components)
     try:
@@ -115,7 +101,9 @@ def _resolve_chapters(
     """Resolve chapters within the selected range of the source audio file."""
 
     for chapter in chapters:
-        if not audio_start_ms <= chapter.start_ms < audio_end_ms:
+        if not audio_start_ms <= chapter.start_ms < audio_end_ms or (
+            chapter.end_ms is not None and chapter.end_ms > audio_end_ms
+        ):
             raise PipelineError(
                 f"chapter at {chapter.start_ms}ms is outside the selected time range"
             )

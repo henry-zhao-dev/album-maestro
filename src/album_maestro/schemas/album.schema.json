@@ -4,7 +4,7 @@
   "title": "Album Maestro album",
   "type": "object",
   "additionalProperties": false,
-  "required": ["title", "genre", "tracks"],
+  "required": ["title", "tracks"],
   "properties": {
     "title": { "type": "string", "minLength": 1 },
     "artist": {
@@ -12,11 +12,15 @@
       "minLength": 1,
       "description": "Optional album artist default inherited by tracks without an artist. Null is used for compilations."
     },
-    "genre": { "type": "string", "minLength": 1 },
     "composer": {
       "type": ["string", "null"],
       "minLength": 1,
       "description": "Optional composer credit inherited by tracks without a track-level composer."
+    },
+    "genre": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional genre inherited by tracks without a track-level genre."
     },
     "url": {
       "type": "string",
@@ -24,9 +28,10 @@
       "description": "Reference URL inherited by tracks without one."
     },
     "file_source": {
-      "type": "string",
+      "type": ["string", "null"],
       "minLength": 1,
-      "description": "Local audio path relative to the library, inherited by tracks without one."
+      "pattern": "^[^/\\\\]+$",
+      "description": "Recording filename under sources/<album-ref>, inherited by tracks without one."
     },
     "tracks": {
       "type": "array",
@@ -40,7 +45,10 @@
         "not": {
           "anyOf": [
             { "required": ["url"] },
-            { "required": ["file_source"] }
+            {
+              "required": ["file_source"],
+              "properties": { "file_source": { "type": "string" } }
+            }
           ]
         }
       },
@@ -91,7 +99,8 @@
         "file_source": {
           "type": "string",
           "minLength": 1,
-          "description": "Local audio path relative to the library."
+          "pattern": "^[^/\\\\]+$",
+          "description": "Recording filename under sources/<album-ref>."
         },
         "composer": {
           "type": ["string", "null"],
