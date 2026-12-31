@@ -27,43 +27,25 @@ def create_track(
         track = validation.validate_request(track)
     except validation.ValidationError as error:
         raise PipelineError(str(error)) from error
-    final_path = _track_output_path(track, destination, source.suffix)
-    track_source = work_dir / f"{track.title}{source.suffix}"
-    shutil.copy2(source, track_source)
 
-    duration_ms = audio.audio_duration_ms(track_source)
-    audio_start_ms, audio_end_ms = _resolve_time_range(track, duration_ms)
-    chapters = _resolve_chapters(track.chapters, audio_start_ms, audio_end_ms)
-    # Each processing stage consumes the file produced by the previous one.
-    current = str(track_source)
+    final_path = track_output_path(track, destination)
+    info = audio.inspect_audio(source)
+    start_ms, end_ms = _resolve_time_range(track, info.duration_ms)
+    chapters = _resolve_chapters(track.chapters, start_ms, end_ms)
 
-    if track.start_ms is not None or track.end_ms is not None:
-        current = audio.trim_audio(
-            current,
-            work_dir / f"trim-{track_source.name}",
-            audio_start_ms,
-            audio_end_ms,
-        )
-
-    metadata = track.metadata()
-    current = audio.add_metadata(
-        current, work_dir / f"metadata-{track_source.name}", metadata
-    )
-
+    current = audio.prepare_m4a(source, work_dir / "audio.m4a", info, start_ms, end_ms)
+    current = audio.add_metadata(current, work_dir / "metadata.m4a", track.metadata())
     if chapters:
-        current = audio.add_chapters(
-            current, work_dir / f"chapters-{track_source.name}", chapters
-        )
+        current = audio.add_chapters(current, work_dir / "chapters.m4a", chapters)
 
     final_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(current, final_path)
     return final_path
 
 
-def _track_output_path(
+def track_output_path(
     track: TrackRequest,
     destination: Path,
-    suffix: str,
 ) -> Path:
     """Return the final library path for a track."""
 
@@ -71,7 +53,7 @@ def _track_output_path(
     components = (
         _safe_path_component(track.album_artist, label="album artist"),
         _safe_path_component(track.album, label="album title"),
-        _safe_path_component(track.title, label="track title") + suffix,
+        _safe_path_component(track.title, label="track title") + ".m4a",
     )
     output = destination.joinpath(*components)
     try:

@@ -16,7 +16,7 @@ class ProcessCommand(LibraryCommand):
     """Implement ``album-maestro process``."""
 
     name = "process"
-    help = "Create tagged track files from local source audio."
+    help = "Create tagged M4A track files from local source audio."
 
     def configure(self, parser: argparse.ArgumentParser) -> None:
         # argparse does not allow positional arguments in mutually exclusive
@@ -33,6 +33,11 @@ class ProcessCommand(LibraryCommand):
             action="store_true",
             dest="all_albums",
             help="Process every album in the library",
+        )
+        parser.add_argument(
+            "--overwrite",
+            action="store_true",
+            help="Replace existing track files (default: skip them)",
         )
         parser.add_argument(
             "--output",
@@ -63,7 +68,9 @@ class ProcessCommand(LibraryCommand):
         with tempfile.TemporaryDirectory(prefix=".album-maestro-process-") as work:
             work_dir = Path(work)
             for reference in dict.fromkeys(references):
-                if self._process_album(library, reference, destination, work_dir):
+                if self._process_album(
+                    library, reference, destination, work_dir, overwrite=args.overwrite
+                ):
                     failed = True
         return 1 if failed else 0
 
@@ -73,6 +80,8 @@ class ProcessCommand(LibraryCommand):
         reference: str,
         destination: Path,
         work_dir: Path,
+        *,
+        overwrite: bool,
     ) -> bool:
         """Process every track in one album, continuing after track failures."""
 
@@ -90,9 +99,13 @@ class ProcessCommand(LibraryCommand):
         failed = False
         for position, track in enumerate(requests, start=1):
             try:
+                output = pipeline.track_output_path(track, destination)
+                if not overwrite and output.is_file():
+                    logger.info("Skipping existing track: %s", output)
+                    continue
                 if track.file_source is None:
                     raise LibraryError("track has no local file source")
-                source = library.resolve_file_source(track.file_source)
+                source = library.resolve_file_source(reference, track.file_source)
                 output = pipeline.create_track(
                     track,
                     source,

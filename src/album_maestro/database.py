@@ -366,7 +366,9 @@ def _track_from_row(connection: sqlite3.Connection, row: tuple[Any, ...]) -> Alb
     )
 
 
-def _load_chapters(connection: sqlite3.Connection, track_id: int) -> tuple[Chapter, ...]:
+def _load_chapters(
+    connection: sqlite3.Connection, track_id: int
+) -> tuple[Chapter, ...]:
     chapter_rows = connection.execute(
         """
         SELECT title, start_ms, end_ms

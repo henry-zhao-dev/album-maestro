@@ -1,9 +1,11 @@
 """Audio inspection and editing operations backed by FFmpeg."""
 
+import json
 import math
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from album_maestro.models import Chapter
@@ -13,60 +15,94 @@ class AudioError(RuntimeError):
     """Raised when an external audio operation cannot be completed."""
 
 
-def audio_duration_ms(path: str | Path) -> int:
-    """Return the reported duration in milliseconds, or zero if malformed."""
-
-    command = [
-        "ffprobe",
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration",
-        "-of",
-        "default=noprint_wrappers=1:nokey=1",
-        str(path),
-    ]
-    output = _run_command(command)
-
-    try:
-        duration_seconds = float(output)
-    except ValueError:
-        return 0
-    if not math.isfinite(duration_seconds) or duration_seconds < 0:
-        return 0
-    return math.floor(duration_seconds * 1000)
+@dataclass(frozen=True)
+class AudioInfo:
+    duration_ms: int
+    codec: str
+    artwork_index: int | None = None
 
 
-def trim_audio(
-    input_path: str | Path,
-    output_path: str | Path,
-    start_ms: int,
-    end_ms: int,
-    *,
-    re_encode: bool = False,
-) -> str:
-    """Copy the selected time range into a new audio file."""
+def inspect_audio(path: Path) -> AudioInfo:
+    """Find the first audio stream and optional M4A-compatible cover art."""
 
-    input_path, output_path = str(input_path), str(output_path)
-    if start_ms < 0:
-        raise ValueError("start_ms must be non-negative")
-    if end_ms <= start_ms:
-        raise ValueError("end_ms must be greater than start_ms")
-
-    command = _ffmpeg_command([input_path])
-    command.extend(
+    output = _run_command(
         [
-            "-ss",
-            _milliseconds_to_seconds(start_ms),
-            "-t",
-            _milliseconds_to_seconds(end_ms - start_ms),
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration:stream=index,codec_type,codec_name:stream_disposition=attached_pic",
+            "-of",
+            "json",
+            str(path),
         ]
     )
-    if not re_encode:
-        command.extend(["-c", "copy"])
-    command.append(output_path)
+    info = json.loads(output)
+    streams = info.get("streams", [])
+    codec = next((s["codec_name"] for s in streams if s["codec_type"] == "audio"), None)
+    if not codec:
+        raise AudioError("source has no audio stream")
+
+    artwork = next(
+        (
+            s["index"]
+            for s in streams
+            if s.get("disposition", {}).get("attached_pic")
+            and s.get("codec_name") in {"mjpeg", "png"}
+        ),
+        None,
+    )
+
+    try:
+        seconds = float(info["format"]["duration"])
+    except (KeyError, TypeError, ValueError):
+        seconds = 0
+
+    duration = (
+        math.floor(seconds * 1000) if math.isfinite(seconds) and seconds > 0 else 0
+    )
+    return AudioInfo(duration, codec, artwork)
+
+
+def prepare_m4a(
+    source: Path, output: Path, info: AudioInfo, start_ms: int, end_ms: int
+) -> Path:
+    """Trim and remux or encode the selected audio in one pass."""
+
+    command = _ffmpeg_command([source])
+    if info.artwork_index is not None:
+        command.extend(
+            [
+                "-map",
+                f"0:{info.artwork_index}",
+                "-c:v",
+                "copy",
+                "-disposition:v:0",
+                "attached_pic",
+            ]
+        )
+
+    trimming = start_ms > 0 or end_ms < info.duration_ms
+    if trimming:
+        command.extend(
+            [
+                "-ss",
+                _milliseconds_to_seconds(start_ms),
+                "-t",
+                _milliseconds_to_seconds(end_ms - start_ms),
+            ]
+        )
+
+    # Copying whole ALAC packets can add tens of milliseconds to a cut.
+    if info.codec == "alac" and trimming:
+        command.extend(["-c:a", "alac"])
+    elif info.codec in {"aac", "alac"}:
+        command.extend(["-c:a", "copy"])
+    else:
+        command.extend(["-c:a", "aac", "-b:a", "256k"])
+    command.append(str(output))
     _run_command(command)
-    return output_path
+    return output
 
 
 def add_metadata(
@@ -81,6 +117,7 @@ def add_metadata(
         return input_path
 
     command = _ffmpeg_command([input_path])
+    command.extend(["-map", "0:v:0?"])
     for key, value in metadata.items():
         command.extend(["-metadata", f"{key}={value}"])
     command.extend(["-c", "copy", output_path])
@@ -112,6 +149,7 @@ def add_chapters(
         # Preserve tags from the audio input while taking chapters from the
         # generated ffmetadata input.
         command = _ffmpeg_command([input_path, metadata_path])
+        command.extend(["-map", "0:v:0?"])
         command.extend(
             [
                 "-map_metadata",
@@ -133,13 +171,12 @@ def add_chapters(
 
 
 def _ffmpeg_command(input_paths: Sequence[str | Path]) -> list[str]:
-    """Build the common portion of an FFmpeg command."""
+    """Add inputs and select the first audio stream. Callers select artwork."""
 
     command = ["ffmpeg", "-nostdin", "-y", "-v", "error"]
     for path in input_paths:
         command.extend(["-i", str(path)])
-    # Keep audio and optional artwork from the first input, excluding data and text.
-    command.extend(["-map", "0:a:0", "-map", "0:v:0?"])
+    command.extend(["-map", "0:a:0"])
     return command
 
 

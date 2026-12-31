@@ -110,7 +110,9 @@ class AlbumShell(cmd.Cmd):
         return [s if quoted else shlex.quote(s) for s in options if s.startswith(text)]
 
 
-def _command_parsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+def _command_parsers(
+    parser: argparse.ArgumentParser,
+) -> dict[str, argparse.ArgumentParser]:
     """Look up the shell's available commands and flags for Tab completion."""
     # argparse stores the name-to-parser mapping on the subparsers action.
     return next(

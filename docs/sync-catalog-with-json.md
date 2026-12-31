@@ -1,6 +1,6 @@
 # Syncing the catalog with JSON specs
 
-Keep one JSON file per album under `specs/` and recordings under `sources/`.
+Keep one JSON file per album under `specs/` and recordings under `sources/<album-ref>/`.
 The [quick start](quick-start.md) walks through the included Vivaldi example.
 
 ## Authoring
@@ -10,8 +10,14 @@ To organize by composer, run `new classical/bach/goldberg`. This creates
 `specs/classical/bach/goldberg.json`, including any missing folders.
 Use `show goldberg` after syncing. Album IDs must be unique across all folders.
 
+The `new` command also creates `sources/goldberg/`. New drafts start with
+`"file_source": null`. Use just the recording
+filename in `file_source` at either the album or track level. A track without
+its own filename inherits the album recording. Moving a spec between composer
+folders leaves its source directory unchanged.
+
 Edit the generated file in your editor. For example, if you have a recording
-at `sources/recital.flac`, you could split it into two tracks like this.
+at `sources/recital-2026/recital.flac`, you could split it into two tracks like this.
 
 ```json
 {
@@ -61,3 +67,13 @@ with `status`. Plain `sync` retains them. `sync --prune` removes every missing
 entry from SQLite after a successful scan and sync. An empty `specs/`
 directory therefore means every entry would be removed. Source recordings
 and generated tracks are left alone.
+
+
+## Upgrading existing recordings
+
+Before opening an older library, back up its catalog and specs. The catalog
+upgrade converts stored paths to filenames. It leaves audio and JSON untouched.
+Copy recordings into `sources/<album-ref>/` and remove directory prefixes from
+each JSON `file_source`. If two recordings in one album have the same filename,
+the upgrade preserves their conflicting paths. Give them distinct filenames
+and update the spec before processing. Run `status` and then `sync`.

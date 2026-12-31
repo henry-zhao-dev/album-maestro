@@ -30,8 +30,13 @@ class ShellTests(unittest.TestCase):
     def test_help_errors_and_interrupts_keep_the_session_open(self):
         with redirect_stderr(StringIO()):
             output = self.session(
-                "help", "help search", "show", 'search "',
-                KeyboardInterrupt(), 'search --artist "van Beethoven"', EOFError(),
+                "help",
+                "help search",
+                "show",
+                'search "',
+                KeyboardInterrupt(),
+                'search --artist "van Beethoven"',
+                EOFError(),
             )
         self.assertIn("--artist", output)
         self.assertIn("Cancelled", output)
@@ -58,7 +63,9 @@ class ShellTests(unittest.TestCase):
         ]:
             with self.subTest(line=line):
                 word = line.split()[-1]
-                result = shell.completedefault(word, line, len(line) - len(word), len(line))
+                result = shell.completedefault(
+                    word, line, len(line) - len(word), len(line)
+                )
                 self.assertIn(expected, result)
 
     def test_legacy_catalog_without_specs_cannot_be_pruned(self):
@@ -92,8 +99,12 @@ class SyncTests(unittest.TestCase):
         self.library = Library(self.root, "Test")
         self.library.initialize()
         self.spec = self.root / "specs/my-album.json"
-        (self.root / "sources/my-album.flac").touch()
         self.assertEqual(self.command("new", "my-album"), 0)
+        draft = json.loads(self.spec.read_text())
+        self.assertIsNone(draft["file_source"])
+        draft["file_source"] = "my-album.m4a"
+        self.spec.write_text(json.dumps(draft))
+        (self.root / "sources/my-album/my-album.m4a").touch()
 
     def command(self, *args):
         self.output = StringIO()
@@ -112,6 +123,44 @@ class SyncTests(unittest.TestCase):
             self.assertEqual(self.command("sync"), 0)
             create.assert_not_called()
 
+    @patch("album_maestro.commands.process.pipeline.create_track")
+    def test_same_filename_resolves_per_album_for_inherited_and_track_sources(
+        self, create
+    ):
+        self.assertEqual(self.command("new", "bach/other"), 0)
+        first = self.root / "sources/my-album/disc.m4a"
+        second = self.root / "sources/other/disc.m4a"
+        first.touch()
+        self.spec.write_text(
+            json.dumps(
+                {
+                    "title": "First",
+                    "file_source": "disc.m4a",
+                    "tracks": [{"title": "Opening", "start": "0:00"}],
+                }
+            )
+        )
+        (self.spec.parent / "bach/other.json").write_text(
+            json.dumps(
+                {
+                    "title": "Second",
+                    "tracks": [{"title": "Opening", "file_source": "disc.m4a"}],
+                }
+            )
+        )
+        self.assertEqual(self.command("status"), 1)
+        second.touch()
+        self.assertEqual(self.command("sync"), 0)
+        self.assertEqual(self.library.load_album("my-album").file_source, "disc.m4a")
+        self.assertEqual(
+            self.library.load_album("other").tracks[0].file_source, "disc.m4a"
+        )
+        self.assertEqual(self.command("process", "my-album", "other"), 0)
+        self.assertEqual(
+            [call.args[1] for call in create.call_args_list],
+            [first.resolve(), second.resolve()],
+        )
+
     def test_invalid_draft_does_not_block_valid_album_or_allow_pruning(self):
         self.library.create_album(Album(title="Old", artist=None, tracks=()))
         (self.spec.parent / "draft.json").write_text("{")
@@ -119,10 +168,15 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(set(self.library.album_references()), {"old", "my-album"})
 
     def test_new_in_composer_folder_uses_filename_as_reference(self):
-        (self.root / "sources/goldberg.flac").touch()
         self.assertEqual(self.command("new", "Classical/J S Bach/goldberg"), 0)
+        (self.root / "sources/goldberg/goldberg.m4a").touch()
         path = self.spec.parent / "Classical/J S Bach/goldberg.json"
-        self.assertEqual(json.loads(path.read_text())["title"], "Goldberg")
+        draft = json.loads(path.read_text())
+        self.assertEqual(draft["title"], "Goldberg")
+        self.assertIsNone(draft["file_source"])
+        self.assertEqual(self.command("status"), 1)
+        draft["tracks"][0]["file_source"] = "goldberg.m4a"
+        path.write_text(json.dumps(draft))
         self.assertEqual(self.command("new", "other/goldberg"), 1)
         self.assertEqual(self.command("sync"), 0)
         self.assertEqual(self.library.load_album("goldberg").title, "Goldberg")
@@ -142,7 +196,7 @@ class SyncTests(unittest.TestCase):
 
     def test_invalid_file_preserves_last_valid_version(self):
         self.assertEqual(self.command("sync"), 0)
-        (self.root / "sources/my-album.flac").unlink()
+        (self.root / "sources/my-album/my-album.m4a").unlink()
         self.assertEqual(self.command("status"), 1)
         self.spec.write_text("{")
         self.assertEqual(self.command("sync", "--prune"), 1)
@@ -166,7 +220,7 @@ class SyncTests(unittest.TestCase):
         self.spec.unlink()
         self.assertEqual(self.command("sync", "--prune"), 0)
         self.assertEqual(self.library.album_references(), [])
-        self.assertTrue((self.root / "sources/my-album.flac").exists())
+        self.assertTrue((self.root / "sources/my-album/my-album.m4a").exists())
 
 
 class HelpTests(unittest.TestCase):
@@ -181,7 +235,9 @@ class HelpTests(unittest.TestCase):
         )
         self.assertIn("Initialize a library directory.", output.getvalue())
         self.assertIn("Create an editable JSON specification.", output.getvalue())
-        self.assertIn("Apply valid JSON specifications to the catalog.", output.getvalue())
+        self.assertIn(
+            "Apply valid JSON specifications to the catalog.", output.getvalue()
+        )
         self.assertIn("Show the Album Maestro version.", output.getvalue())
 
     def test_help_after_command_is_handled_by_command_parser(self):
@@ -240,7 +296,9 @@ class ProcessArgumentTests(unittest.TestCase):
             root = Path(temporary_dir) / "library"
             library = Library(root=root, name="Music")
             library.initialize()
-            library.create_album(Album(title="Album", artist="Artist", genre="Pop", tracks=()))
+            library.create_album(
+                Album(title="Album", artist="Artist", genre="Pop", tracks=())
+            )
 
             result = main([str(root), "process", "--all"])
 
@@ -251,21 +309,48 @@ class ProcessArgumentTests(unittest.TestCase):
             root = Path(temporary_dir) / "library"
             Library(root=root, name="Music").initialize()
 
-            result = main(
-                [str(root), "process", "album", "--all"]
-            )
+            result = main([str(root), "process", "album", "--all"])
 
         self.assertEqual(result, 1)
 
 
 class ProcessCommandTests(unittest.TestCase):
     @patch("album_maestro.commands.process.pipeline.create_track")
+    def test_process_skips_existing_tracks_unless_overwriting(self, create_track):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir) / "library"
+            library = Library(root=root, name="Music")
+            library.initialize()
+            library.album_source_dir("album").mkdir()
+            (library.album_source_dir("album") / "recording.m4a").write_bytes(b"audio")
+            library.create_album(
+                Album(
+                    title="Album",
+                    artist="Artist",
+                    genre="Pop",
+                    file_source="recording.m4a",
+                    tracks=(AlbumTrack(title="Opening"),),
+                )
+            )
+            output = root / "custom" / "Artist" / "Album" / "Opening.m4a"
+            output.parent.mkdir(parents=True)
+            output.write_bytes(b"existing")
+            args = [str(root), "process", "--output", "custom"]
+            self.assertEqual(main([*args, "album"]), 0)
+            create_track.assert_not_called()
+            self.assertEqual(output.read_bytes(), b"existing")
+
+            self.assertEqual(main([*args, "--all", "--overwrite"]), 0)
+            create_track.assert_called_once()
+
+    @patch("album_maestro.commands.process.pipeline.create_track")
     def test_process_uses_local_source_without_downloading(self, create_track):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir) / "library"
             library = Library(root=root, name="Music")
             library.initialize()
-            source = library.sources_path / "recording.m4a"
+            library.album_source_dir("album").mkdir()
+            source = library.album_source_dir("album") / "recording.m4a"
             source.write_bytes(b"audio")
             library.create_album(
                 Album(
@@ -285,7 +370,7 @@ class ProcessCommandTests(unittest.TestCase):
         create_track.assert_called_once()
         request, resolved_source, destination, work_dir = create_track.call_args.args
         self.assertIsNone(request.url)
-        self.assertEqual(request.file_source, "sources/recording.m4a")
+        self.assertEqual(request.file_source, "recording.m4a")
         self.assertEqual(resolved_source, source.resolve())
         self.assertEqual(destination, output.resolve())
         self.assertFalse(work_dir.exists())
@@ -296,7 +381,8 @@ class ProcessCommandTests(unittest.TestCase):
             root = Path(temporary_dir) / "library"
             library = Library(root=root, name="Music")
             library.initialize()
-            (library.sources_path / "recording.m4a").write_bytes(b"audio")
+            library.album_source_dir("album").mkdir()
+            (library.album_source_dir("album") / "recording.m4a").write_bytes(b"audio")
             library.create_album(
                 Album(
                     title="Album",
@@ -336,9 +422,7 @@ class AlbumCommandTests(unittest.TestCase):
             )
             output = StringIO()
             with redirect_stdout(output):
-                result = main(
-                    [str(root), "search", "--artist", "Beethoven"]
-                )
+                result = main([str(root), "search", "--artist", "Beethoven"])
 
         self.assertEqual(result, 0)
         self.assertIn("beethoven-symphony", output.getvalue())

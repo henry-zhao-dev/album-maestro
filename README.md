@@ -127,8 +127,8 @@ case-insensitive and can be combined.
 
 Edit the JSON files under `specs/` in your preferred editor. The filename
 without `.json` is the album reference. Changing a title keeps the reference
-stable. Use `new my-album` to start a template, then replace the example
-source and track details. Run `status` to check your work and `sync` to
+stable. Use `new my-album` to start a template, then fill in the track details.
+The album `file_source` starts as `null`. Run `status` to check your work and `sync` to
 update SQLite. Search, display, and processing use the last synced data.
 
 Deleting a file leaves the catalog entry intact until `sync --prune`.
@@ -148,8 +148,10 @@ are forward-only, so back up your database before upgrading.
 ### Optional metadata
 
 Set artist, composer, and genre in the album JSON. Tracks inherit missing
-values from their album. If the album omits the artist, sync uses its
-composer when available. The final artist and genre fallbacks are
+values from their album. If every track names the same composer, sync uses
+that composer when the album omits one. If the album omits the artist, sync uses the
+track artist when every track names the same artist. Otherwise it uses the
+album composer when available. The final artist and genre fallbacks are
 `Various Artists` and `Unknown Genre`. Unset composers are omitted from tags.
 
 ### Catalog validation
@@ -162,7 +164,7 @@ Each specification replaces the complete album definition on sync.
 | Library name, album and track titles | Trim whitespace and reject blank values | `required_text` |
 | Artist, composer, genre, URL, chapter title | Trim whitespace and turn blanks into `None`. URLs are stored as text without checking the address. | `optional_text` |
 | Album reference | Use a unique lowercase kebab-case filename stem. | `specs.catalog_reference` |
-| Album or track source | Allow an unset source. A supplied path must resolve to a file inside the library’s `sources/` directory. | `validate_file_source` |
+| Album or track source | Allow an unset source. Use a filename under `sources/<album-ref>/`. | `validate_file_source` |
 | Track start and end | Use nonnegative integer milliseconds. An omitted start counts as zero. An explicit end must be later than the start. | `validate_timing` |
 | Chapter start and end | Starts must increase strictly. Each chapter must fit within known track bounds. | `validate_timing` |
 | Resolved track metadata | Require an album title, track title, album artist, artist and genre after applying defaults. | `validate_request` |
@@ -180,15 +182,18 @@ The `album-maestro process ALBUM` command turns each catalog track into a
 player-friendly audio file. Album defaults and track overrides are first
 resolved into a complete request containing the source file, time range,
 metadata, track number, and optional chapters. The source is resolved inside
-the library's `sources/` directory, where missing files and paths that escape
-the directory are rejected.
+the album's `sources/<album-ref>/` directory. For example, `new bach/goldberg`
+creates `sources/goldberg/`. Set `"file_source": "disc.m4a"` to use
+`sources/goldberg/disc.m4a`. Different albums can reuse that filename.
+See [upgrading existing recordings](docs/sync-catalog-with-json.md#upgrading-existing-recordings)
+if your library uses the older layout.
 
 The processing pipeline then:
 
 - uses `ffprobe` to read the source duration and verifies that the selected time
   range fits within the recording;
-- uses FFmpeg to trim the requested segment, preserving the first audio stream
-  and optional embedded artwork while excluding unrelated data or text streams;
+- uses FFmpeg to write the selected range of the first audio stream to M4A,
+  keeping embedded JPEG or PNG artwork and excluding video;
 - applies standard `title`, `artist`, `album_artist`, `album`, `composer`,
   `genre`, and `track` tags;
 - translates catalog chapters into FFmpeg metadata relative to the trimmed
@@ -196,16 +201,20 @@ The processing pipeline then:
 - moves the completed file to a validated path under the selected output
   directory.
 
-Each stage works from a temporary file produced by the previous stage, and the
-media operations use stream copying by default, avoiding an unnecessary second
-audio encode. The default output layout is:
+Every processed track uses the `.m4a` extension. FFmpeg copies AAC audio and
+uncut Apple Lossless (ALAC) audio. It trims ALAC losslessly and encodes other
+codecs, including FLAC, MP3 and WebM/Opus audio, to AAC at a target of 256 kbps.
+AAC encoding is lossy. The original recordings stay in `sources/`.
 
 ```text
-tracks/<album artist>/<album title>/<track title><source extension>
+tracks/<album artist>/<album title>/<track title>.m4a
 ```
 
 Output path components are checked before writing, so catalog values cannot
-escape the output directory. For batch processing, `album-maestro process --all`
+escape the output directory. By default, `process` skips existing track files.
+Use `process ALBUM --overwrite` or `process --all --overwrite` to replace them.
+
+For batch processing, `album-maestro process --all`
 or multiple album references logs failures per track and continues with the
 remaining work. The command returns a failure status if anything failed, making
 progress possible without hiding errors.

@@ -77,11 +77,17 @@ class Library:
 
         return self.root / "sources"
 
-    def resolve_file_source(self, value: str | None) -> Path:
-        """Resolve one stored file source to an existing local path."""
+    def album_source_dir(self, reference: str) -> Path:
+        return validation.album_source_dir(self.root, reference)
 
+    def resolve_file_source(self, reference: str, value: str | None) -> Path:
+        """Recheck a recording before processing it."""
         try:
-            return validation.resolve_file_source(value, self.root)
+            directory = self.album_source_dir(reference)
+            name = validation.validate_file_source(value, directory)
+            if name is None:
+                raise LibraryError("file source is required")
+            return directory / name
         except validation.ValidationError as error:
             raise LibraryError(str(error)) from error
 
@@ -146,7 +152,11 @@ class Library:
         """
 
         try:
-            checked = validation.validate_album(album, self.root)
+            if reference is None:
+                reference = validation.reference_from_text(
+                    album.title, label="album title"
+                )
+            checked = validation.validate_album(album, self.album_source_dir(reference))
             return database.create_album(
                 self.database_path, checked, overwrite=overwrite, reference=reference
             )
@@ -157,7 +167,9 @@ class Library:
         """Update album metadata in the SQLite catalog."""
 
         try:
-            checked = validation.validate_album_fields(fields, self.root)
+            checked = validation.validate_album_fields(
+                fields, self.album_source_dir(reference)
+            )
             database.update_album(self.database_path, reference, **checked)
         except (database.DatabaseError, validation.ValidationError) as error:
             raise LibraryError(str(error)) from error
@@ -174,7 +186,7 @@ class Library:
         """Append a track to an album and return its one-based position."""
 
         try:
-            checked = validation.validate_track(track, self.root)
+            checked = validation.validate_track(track, self.album_source_dir(reference))
             return database.create_track(self.database_path, reference, checked)
         except (database.DatabaseError, validation.ValidationError) as error:
             raise LibraryError(str(error)) from error
@@ -185,7 +197,9 @@ class Library:
         """Update one track's metadata or time range."""
 
         try:
-            checked = validation.validate_track_fields(fields, self.root)
+            checked = validation.validate_track_fields(
+                fields, self.album_source_dir(reference)
+            )
             database.update_track(self.database_path, reference, position, **checked)
         except (database.DatabaseError, validation.ValidationError) as error:
             raise LibraryError(str(error)) from error

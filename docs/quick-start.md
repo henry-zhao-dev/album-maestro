@@ -43,9 +43,9 @@ Copy the [example spec](../examples/albums/vivaldi-autumn.json) and its
 recording into the mounted directory. The commands skip existing files.
 
 ```shell
-mkdir -p "$ALBUM_MAESTRO_LIB/specs" "$ALBUM_MAESTRO_LIB/sources"
+mkdir -p "$ALBUM_MAESTRO_LIB/specs" "$ALBUM_MAESTRO_LIB/sources/vivaldi-autumn"
 cp -n examples/albums/vivaldi-autumn.json "$ALBUM_MAESTRO_LIB/specs/"
-cp -n examples/sources/vivaldi-autumn.mp3 "$ALBUM_MAESTRO_LIB/sources/"
+cp -n examples/sources/vivaldi-autumn.mp3 "$ALBUM_MAESTRO_LIB/sources/vivaldi-autumn/"
 ```
 
 ## 3. Check and sync
@@ -56,7 +56,7 @@ Library: Classical
 Directory: /library
 Type help for commands or exit to leave.
 Classical> sources
-sources/vivaldi-autumn.mp3
+sources/vivaldi-autumn/vivaldi-autumn.mp3
 Classical> specs
 specs/vivaldi-autumn.json
 Classical> status

@@ -86,33 +86,13 @@ class LoadLibraryTests(unittest.TestCase):
 
 
 class CatalogMutationTests(unittest.TestCase):
-    def test_stores_relative_file_sources(self):
+    def test_stores_only_recording_filenames(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir) / "library"
             library = Library(root=root, name="Music")
             library.initialize()
-            source = library.sources_path / "recording.m4a"
-            source.write_bytes(b"audio")
-
-            library.create_album(
-                Album(
-                    title="Album",
-                    artist="Artist",
-                    genre="Classical",
-                    file_source="sources/recording.m4a",
-                    tracks=(),
-                )
-            )
-            loaded = library.load_album("album")
-
-        self.assertEqual(loaded.file_source, "sources/recording.m4a")
-
-    def test_prepends_sources_to_bare_file_names(self):
-        with tempfile.TemporaryDirectory() as temporary_dir:
-            root = Path(temporary_dir) / "library"
-            library = Library(root=root, name="Music")
-            library.initialize()
-            (library.sources_path / "recording.m4a").write_bytes(b"audio")
+            library.album_source_dir("album").mkdir()
+            (library.album_source_dir("album") / "recording.m4a").write_bytes(b"audio")
 
             library.create_album(
                 Album(
@@ -125,17 +105,18 @@ class CatalogMutationTests(unittest.TestCase):
             )
             loaded = library.load_album("album")
 
-        self.assertEqual(loaded.file_source, "sources/recording.m4a")
+        self.assertEqual(loaded.file_source, "recording.m4a")
 
     def test_resolves_existing_file_source_to_library_path(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir) / "library"
             library = Library(root=root, name="Music")
             library.initialize()
-            source = library.sources_path / "recording.m4a"
+            library.album_source_dir("album").mkdir()
+            source = library.album_source_dir("album") / "recording.m4a"
             source.write_bytes(b"audio")
 
-            resolved = library.resolve_file_source("recording.m4a")
+            resolved = library.resolve_file_source("album", "recording.m4a")
 
         self.assertEqual(resolved, source.resolve())
 
@@ -146,7 +127,7 @@ class CatalogMutationTests(unittest.TestCase):
             library.initialize()
             (root / "outside.m4a").write_bytes(b"audio")
 
-            with self.assertRaisesRegex(LibraryError, "inside the sources directory"):
+            with self.assertRaisesRegex(LibraryError, "filename without folders"):
                 library.create_album(
                     Album(
                         title="Album",
@@ -161,7 +142,8 @@ class CatalogMutationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             library = Library(root=Path(directory), name="Music")
             library.initialize()
-            (library.sources_path / "song.m4a").touch()
+            library.album_source_dir("album").mkdir()
+            (library.album_source_dir("album") / "song.m4a").touch()
             library.create_album(Album(title="Album", artist=None, tracks=()))
             library.create_track("album", AlbumTrack(title="Song"))
             library.update_album("album", file_source=" song.m4a ")
@@ -171,8 +153,8 @@ class CatalogMutationTests(unittest.TestCase):
             album = library.load_album("album")
             self.assertEqual(album.artist, "Artist")
             self.assertEqual(album.tracks[0].title, "New Title")
-            self.assertEqual(album.file_source, "sources/song.m4a")
-            self.assertEqual(album.tracks[0].file_source, "sources/song.m4a")
+            self.assertEqual(album.file_source, "song.m4a")
+            self.assertEqual(album.tracks[0].file_source, "song.m4a")
 
             library.update_album("album", file_source=None)
             library.update_track("album", 1, file_source=" ")
@@ -184,27 +166,36 @@ class CatalogMutationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             library = Library(root=Path(directory), name="Music")
             library.initialize()
-            source = library.sources_path / "live" / "song.m4a"
+            source = library.sources_path / "album" / "song.m4a"
             source.parent.mkdir()
             source.touch()
             library.create_album(Album(title="Album", artist=None, tracks=()))
             library.create_track("album", AlbumTrack(title="Song"))
-            library.update_track("album", 1, file_source=r" live\song.m4a ")
+            library.update_track("album", 1, file_source=" song.m4a ")
             stored = library.load_album("album").tracks[0].file_source
-            self.assertEqual(stored, "sources/live/song.m4a")
-            for invalid in (42, "/song.m4a", r"C:\song.m4a", "missing.m4a"):
+            self.assertEqual(stored, "song.m4a")
+            for invalid in (
+                42,
+                "live/song.m4a",
+                r"live\song.m4a",
+                "/song.m4a",
+                r"C:\song.m4a",
+                "missing.m4a",
+            ):
                 with self.subTest(value=invalid), self.assertRaises(LibraryError):
                     library.update_track("album", 1, file_source=invalid)
             self.assertEqual(library.load_album("album").tracks[0].file_source, stored)
 
             source.unlink()
             with self.assertRaisesRegex(LibraryError, "does not exist"):
-                library.resolve_file_source(stored)
+                library.resolve_file_source("album", stored)
             outside = library.root / "outside.m4a"
             outside.touch()
             source.symlink_to(outside)
-            with self.assertRaisesRegex(LibraryError, "inside the sources directory"):
-                library.resolve_file_source(stored)
+            with self.assertRaisesRegex(
+                LibraryError, "inside the album source directory"
+            ):
+                library.resolve_file_source("album", stored)
 
     def test_creates_album_in_sqlite(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
@@ -390,7 +381,8 @@ class CatalogMutationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             library = Library(root=Path(directory), name="Music")
             library.initialize()
-            (library.sources_path / "song.m4a").touch()
+            library.album_source_dir("album").mkdir()
+            (library.album_source_dir("album") / "song.m4a").touch()
             with patch.object(database, "create_track", return_value=1) as insert:
                 with self.assertRaisesRegex(LibraryError, "track title"):
                     library.create_track("album", AlbumTrack(title=" "))
@@ -414,7 +406,7 @@ class CatalogMutationTests(unittest.TestCase):
                     "album",
                     AlbumTrack(
                         title="Song",
-                        file_source="sources/song.m4a",
+                        file_source="song.m4a",
                         chapters=(Chapter(0, "Intro"),),
                     ),
                 )
@@ -511,7 +503,9 @@ class CatalogMutationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_dir:
             library = Library(root=Path(temporary_dir), name="Music")
             library.initialize()
-            library.create_album(Album(title="Album", artist="Artist", genre=" ", tracks=()))
+            library.create_album(
+                Album(title="Album", artist="Artist", genre=" ", tracks=())
+            )
             self.assertIsNone(library.load_album("album").genre)
             library.update_album("album", genre="Pop")
             library.update_album("album", genre=None)

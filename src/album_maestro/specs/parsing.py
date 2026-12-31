@@ -8,15 +8,15 @@ from album_maestro.specs.errors import SpecError
 from album_maestro.validation import ValidationError, optional_text, required_text
 
 __all__ = [
-    "optional_string",
+    "optional_text_field",
     "optional_timestamp",
-    "required_string",
+    "required_text_field",
     "parse_timestamp",
     "format_timestamp",
 ]
 
 
-def required_string(
+def required_text_field(
     data: Mapping[str, Any], key: str, error_type: type[ValueError] = SpecError
 ) -> str:
     """Read a required string, using the caller's domain-specific error."""
@@ -27,7 +27,7 @@ def required_string(
         raise error_type(f"'{key}' must be a non-empty string") from error
 
 
-def optional_string(data: Mapping[str, Any], key: str) -> str | None:
+def optional_text_field(data: Mapping[str, Any], key: str) -> str | None:
     """Read an optional string field, normalizing blanks to ``None``."""
 
     try:
@@ -39,7 +39,7 @@ def optional_string(data: Mapping[str, Any], key: str) -> str | None:
 def optional_timestamp(data: Mapping[str, Any], key: str) -> int | None:
     """Read an optional timestamp field as milliseconds."""
 
-    value = optional_string(data, key)
+    value = optional_text_field(data, key)
     return parse_timestamp(value) if value is not None else None
 
 

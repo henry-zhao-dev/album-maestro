@@ -67,7 +67,7 @@ def _initial_spec(library: Library, ref: str) -> dict[str, object]:
         "artist": None,
         "composer": None,
         "genre": None,
-        "file_source": f"{ref}.m4a",
+        "file_source": None,
         "tracks": [{"title": "Track 1", "start": "0:00"}],
     }
 
@@ -87,6 +87,7 @@ class NewCommand(LibraryCommand):
         try:
             path = _new_spec_path(library.specs_path, args.reference)
             data = _initial_spec(library, path.stem)
+            library.album_source_dir(path.stem).mkdir(parents=True, exist_ok=True)
             specs.write_json(path, data)
         except (ValueError, OSError) as error:
             logger.error("%s", error)
@@ -103,7 +104,7 @@ def _load_spec(root: Path, ref: str, paths: list[Path]) -> Album:
         raise specs.SpecError(f"duplicate reference: {names}")
 
     album = specs.load_album(paths[0])
-    return validation.validate_album(album, root)
+    return validation.validate_album(album, validation.album_source_dir(root, ref))
 
 
 def _report_missing(missing: list[str], *, failed: bool) -> None:

@@ -9,9 +9,9 @@ from album_maestro.models import Album, AlbumTrack, Chapter
 from album_maestro.specs.errors import SpecError
 from album_maestro.specs.parsing import (
     format_timestamp,
-    optional_string,
+    optional_text_field,
     optional_timestamp,
-    required_string,
+    required_text_field,
 )
 from album_maestro.specs.schema import validate_album
 from album_maestro.specs.storage import load_json
@@ -44,6 +44,11 @@ def dump_album(album: Album) -> dict[str, object]:
     return data
 
 
+def _shared_credit(credits: set[str | None]) -> str | None:
+    """A missing credit on any track prevents album-wide inference."""
+    return next(iter(credits)) if len(credits) == 1 else None
+
+
 def _parse_album(data: Any) -> Album:
     """Convert one schema-valid album object into the domain model."""
 
@@ -56,15 +61,21 @@ def _parse_album(data: Any) -> Album:
         except (SpecError, validation.ValidationError) as error:
             raise SpecError(f"track {index}: {error}") from error
 
-    composer = optional_string(data, "composer")
+    artist = optional_text_field(data, "artist") or _shared_credit(
+        {track.artist for track in tracks}
+    )
+    composer = optional_text_field(data, "composer") or _shared_credit(
+        {track.composer for track in tracks}
+    )
+
     return Album(
-        title=required_string(data, "title"),
-        artist=optional_string(data, "artist") or composer,
+        title=required_text_field(data, "title"),
+        artist=artist or composer,
         tracks=tuple(tracks),
         composer=composer,
-        genre=optional_string(data, "genre"),
-        url=optional_string(data, "url"),
-        file_source=optional_string(data, "file_source"),
+        genre=optional_text_field(data, "genre"),
+        url=optional_text_field(data, "url"),
+        file_source=validation.validate_file_source(data.get("file_source")),
     )
 
 
@@ -72,12 +83,12 @@ def _parse_track(data: Mapping[str, Any]) -> AlbumTrack:
     """Convert one schema-valid track, retaining album-level overrides."""
 
     return AlbumTrack(
-        title=required_string(data, "title"),
-        artist=optional_string(data, "artist"),
-        url=optional_string(data, "url"),
-        file_source=optional_string(data, "file_source"),
-        composer=optional_string(data, "composer"),
-        genre=optional_string(data, "genre"),
+        title=required_text_field(data, "title"),
+        artist=optional_text_field(data, "artist"),
+        url=optional_text_field(data, "url"),
+        file_source=validation.validate_file_source(data.get("file_source")),
+        composer=optional_text_field(data, "composer"),
+        genre=optional_text_field(data, "genre"),
         start_ms=optional_timestamp(data, "start"),
         end_ms=optional_timestamp(data, "end"),
         chapters=tuple(
@@ -97,7 +108,7 @@ def _parse_chapters(data: list[Mapping[str, Any]]) -> list[Chapter]:
         chapters.append(
             Chapter(
                 start_ms=chapter_start,
-                title=optional_string(chapter_data, "title"),
+                title=optional_text_field(chapter_data, "title"),
             )
         )
 

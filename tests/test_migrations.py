@@ -27,6 +27,32 @@ class MigrationTests(unittest.TestCase):
         migrations.upgrade(self.db)
         self.assertFalse(self.db.in_transaction)
 
+    def test_source_migration_keeps_conflicting_recordings_distinct(self):
+        with self.db:
+            self.create_v1_catalog()
+            self.db.execute(
+                "INSERT INTO albums (id, reference, title, genre, file_source) VALUES "
+                "(1, 'one', 'One', 'Jazz', 'sources/live/disc.m4a'), "
+                "(2, 'two', 'Two', 'Jazz', 'sources/disc.m4a')"
+            )
+            self.db.execute(
+                "INSERT INTO tracks (album_id, position, title, file_source) VALUES "
+                "(1, 1, 'First', 'sources/studio/disc.m4a'), "
+                "(2, 1, 'Second', 'sources/disc.m4a')"
+            )
+        with self.db:
+            migrations.upgrade(self.db)
+        self.assertEqual(
+            self.db.execute("SELECT file_source FROM albums ORDER BY id").fetchall(),
+            [("sources/live/disc.m4a",), ("disc.m4a",)],
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT file_source FROM tracks ORDER BY album_id"
+            ).fetchall(),
+            [("sources/studio/disc.m4a",), ("disc.m4a",)],
+        )
+
     def test_versioned_upgrade_preserves_data_constraints_and_indexes(self):
         with self.db:
             self.create_v1_catalog()

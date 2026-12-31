@@ -1,8 +1,6 @@
 """Registry of commands available directly beneath ``album-maestro``."""
 
-from album_maestro.commands import (
-  album, files, initialize, process, sync, version
-)
+from album_maestro.commands import album, files, initialize, process, sync, version
 from album_maestro.commands.base import Command
 
 _registered_commands = (

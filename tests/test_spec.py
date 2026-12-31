@@ -92,33 +92,33 @@ class AlbumTests(unittest.TestCase):
                 "title": "Album",
                 "genre": "Classical",
                 "url": "https://example.com/album",
-                "file_source": "sources/album.m4a",
+                "file_source": "album.m4a",
                 "tracks": [
                     {
                         "title": "Opening",
                         "url": "https://example.com/opening",
-                        "file_source": "sources/opening.m4a",
+                        "file_source": "opening.m4a",
                     }
                 ],
             }
         )
 
         self.assertEqual(album.url, "https://example.com/album")
-        self.assertEqual(album.file_source, "sources/album.m4a")
+        self.assertEqual(album.file_source, "album.m4a")
         self.assertEqual(album.tracks[0].url, "https://example.com/opening")
-        self.assertEqual(album.tracks[0].file_source, "sources/opening.m4a")
+        self.assertEqual(album.tracks[0].file_source, "opening.m4a")
         self.assertEqual(
             dump_album(album),
             {
                 "title": "Album",
                 "genre": "Classical",
                 "url": "https://example.com/album",
-                "file_source": "sources/album.m4a",
+                "file_source": "album.m4a",
                 "tracks": [
                     {
                         "title": "Opening",
                         "url": "https://example.com/opening",
-                        "file_source": "sources/opening.m4a",
+                        "file_source": "opening.m4a",
                     }
                 ],
             },
@@ -129,10 +129,10 @@ class AlbumTests(unittest.TestCase):
             {
                 "title": "Local Album",
                 "genre": "Classical",
-                "file_source": "sources/album.m4a",
+                "file_source": "album.m4a",
                 "tracks": [
                     {"title": "Opening"},
-                    {"title": "Second", "file_source": "sources/second.m4a"},
+                    {"title": "Second", "file_source": "second.m4a"},
                 ],
             }
         )
@@ -140,21 +140,21 @@ class AlbumTests(unittest.TestCase):
         tracks = album.requests()
 
         self.assertIsNone(tracks[0].url)
-        self.assertEqual(tracks[0].file_source, "sources/album.m4a")
+        self.assertEqual(tracks[0].file_source, "album.m4a")
         self.assertIsNone(tracks[1].url)
-        self.assertEqual(tracks[1].file_source, "sources/second.m4a")
+        self.assertEqual(tracks[1].file_source, "second.m4a")
 
     def test_accepts_local_source_without_reference_url(self):
         album = _parse_album(
             {
                 "title": "Local Album",
                 "genre": "Classical",
-                "file_source": "sources/album.m4a",
+                "file_source": "album.m4a",
                 "tracks": [{"title": "Opening"}],
             }
         )
 
-        self.assertEqual(album.file_source, "sources/album.m4a")
+        self.assertEqual(album.file_source, "album.m4a")
         self.assertIsNone(album.url)
         self.assertIsNone(album.tracks[0].url)
 
@@ -180,6 +180,75 @@ class AlbumTests(unittest.TestCase):
             [track.album_artist for track in tracks], ["Various Artists"] * 2
         )
         self.assertIsNone(album.composer)
+
+    def test_album_artist_prefers_explicit_then_shared_track_artist_then_composer(self):
+        cases = [
+            ("Ensemble", "Gould", "Ensemble"),
+            (None, "Gould", "Gould"),
+            (None, "Schiff", "Bach"),
+            (None, None, "Bach"),
+        ]
+        for artist, second_artist, expected in cases:
+            with self.subTest(artist=artist, second_artist=second_artist):
+                album = _parse_album(
+                    {
+                        "title": "Variations",
+                        "artist": artist,
+                        "composer": "Bach",
+                        "file_source": "variations.flac",
+                        "tracks": [
+                            {"title": "Aria", "artist": "Gould"},
+                            {"title": "Variation 1", "artist": second_artist},
+                        ],
+                    }
+                )
+                self.assertEqual(album.artist, expected)
+                for track in album.requests():
+                    self.assertEqual(track.album_artist, expected)
+                self.assertEqual(album.requests()[0].artist, "Gould")
+
+    def test_shared_composer_supplies_album_and_track_credits(self):
+        album = _parse_album(
+            {
+                "title": "Suite",
+                "file_source": "suite.flac",
+                "tracks": [
+                    {"title": "Prelude", "composer": "Bach"},
+                    {"title": "Allemande", "composer": "Bach"},
+                ],
+            }
+        )
+        self.assertEqual(album.composer, "Bach")
+        self.assertEqual(album.artist, "Bach")
+        for track in album.requests():
+            self.assertEqual(track.composer, "Bach")
+            self.assertEqual(track.artist, "Bach")
+            self.assertEqual(track.album_artist, "Bach")
+
+    def test_composer_inference_preserves_explicit_credits_and_requires_agreement(self):
+        cases = [
+            (None, "Bach", "Bach"),
+            ("Handel", "Bach", "Handel"),
+            (None, "Handel", None),
+            (None, None, None),
+        ]
+        for composer, second, expected in cases:
+            with self.subTest(composer=composer, second=second):
+                album = _parse_album(
+                    {
+                        "title": "Recital",
+                        "artist": "Gould",
+                        "composer": composer,
+                        "file_source": "recital.flac",
+                        "tracks": [
+                            {"title": "Prelude", "composer": "Bach"},
+                            {"title": "Fugue", "composer": second},
+                        ],
+                    }
+                )
+                self.assertEqual(album.composer, expected)
+                self.assertEqual(album.artist, "Gould")
+                self.assertEqual(album.requests()[0].composer, "Bach")
 
     def test_composer_becomes_album_artist_when_artist_is_missing(self):
         album = _parse_album(
