@@ -1,0 +1,28 @@
+[project]
+name = "album-maestro"
+version = "0.4.0"
+description = "A declarative build tool for personal music libraries"
+authors = [
+    {name = "Henry Zhao",email = "75873192+henry-zhao-dev@users.noreply.github.com"}
+]
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic (>=2.14.4,<3.0.0)"
+]
+
+[project.scripts]
+album-maestro = "album_maestro.cli:main"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "pytest (>=9.1.1,<10.0.0)"
+]
+
+[tool.black]
+line-length = 80

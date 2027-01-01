@@ -1,0 +1,91 @@
+# Python
+__pycache__/
+*$py.class
+*.py[cod]
+*.pyd
+*.so
+
+# Virtual environments and Poetry
+.poetry/
+.venv/
+*.venv
+ENV/
+env/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.template
+*.key
+*.pem
+secrets.py
+
+# Tests, coverage, and code quality
+.coverage
+.coverage.*
+.dmypy.json
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+coverage.xml
+dmypy.json
+htmlcov/
+
+# Build and distribution artifacts
+.eggs/
+*.egg
+*.egg-info/
+build/
+dist/
+
+# Editors and operating systems
+.DS_Store
+._*
+.idea/
+.vscode
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/tasks.json
+*.code-workspace
+*.swo
+*.swp
+*~
+
+# Runtime data and generated output
+*.db
+*.log
+*.sqlite3
+output/
+tmp/
+
+# album-maestro temporary directories
+.album-maestro-*/
+
+# Audio files
+*.aac
+*.aiff
+*.alac
+*.flac
+*.m4a
+*.mp3
+*.oga
+*.ogg
+*.opus
+*.wav
+*.wma
+!examples/sources/boccherini-minuet.ogg
+!examples/sources/mozart-piano-sonata-no-11-iii.ogg
+!examples/sources/vivaldi-autumn.mp3
+
+# Video files
+*.avi
+*.m4v
+*.mkv
+*.mov
+*.mp4
+*.mpeg
+*.mpg
+*.webm
+*.wmv
